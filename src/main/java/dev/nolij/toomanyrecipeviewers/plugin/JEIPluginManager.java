@@ -29,7 +29,9 @@ import mezz.jei.api.registration.IRuntimeRegistration;
 import mezz.jei.api.registration.ISubtypeRegistration;
 import mezz.jei.api.registration.IVanillaCategoryExtensionRegistration;
 import mezz.jei.api.runtime.IJeiRuntime;
-import mezz.jei.library.plugins.jei.JeiInternalPlugin;
+//? if <21.1 {
+/*import mezz.jei.library.plugins.jei.JeiInternalPlugin;
+*///?}
 import mezz.jei.library.plugins.vanilla.VanillaPlugin;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
@@ -87,8 +89,10 @@ public final class JEIPluginManager {
 		
 		// necessary ordering
 		pluginClasses.remove(VanillaPlugin.class);
-		pluginClasses.remove(JeiInternalPlugin.class);
+		//? if <21.1 {
+		/*pluginClasses.remove(JeiInternalPlugin.class);
 		pluginClasses.addLast(JeiInternalPlugin.class);
+		*///?}
 		
 		unfilteredPlugins.add(new LocatedPlugin(vanillaPlugin.getPluginUid(), vanillaPlugin));
 		for (final var pluginClass : pluginClasses) {
@@ -162,8 +166,10 @@ public final class JEIPluginManager {
 			final PluginType pluginType;
 			if (object instanceof VanillaPlugin) {
 				pluginType = PluginType.VANILLA_PLUGIN;
-			} else if (object instanceof JeiInternalPlugin) {
+			//? if <21.1 {
+			/*} else if (object instanceof JeiInternalPlugin) {
 				pluginType = PluginType.JEI_INTERNAL_PLUGIN;
+			*///?}
 			} else if (config.typeOverrides.containsKey(id)) {
 				pluginType = config.typeOverrides.get(id);
 			} else if (modsWithEMIPlugins.contains(id.getNamespace())) {
@@ -392,6 +398,10 @@ public final class JEIPluginManager {
 	
 	public void onRuntimeUnavailable() {
 		dispatch(IModPlugin::onRuntimeUnavailable, DispatchStrategy.SYNC_EMI, true, true, 10L);
+	}
+	
+	public void shutdown() {
+		dispatchPool.shutdown();
 	}
 	
 }

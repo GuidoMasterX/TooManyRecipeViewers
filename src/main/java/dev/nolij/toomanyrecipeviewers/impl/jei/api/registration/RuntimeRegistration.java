@@ -10,6 +10,10 @@ import mezz.jei.api.recipe.IRecipeManager;
 import mezz.jei.api.recipe.transfer.IRecipeTransferManager;
 import mezz.jei.api.registration.IRuntimeRegistration;
 import mezz.jei.api.runtime.IBookmarkOverlay;
+//? if >=21.1 {
+import dev.nolij.toomanyrecipeviewers.impl.jei.api.runtime.TMRVBookmarkManager;
+import mezz.jei.api.runtime.IBookmarkManager;
+//?}
 import mezz.jei.api.runtime.IEditModeConfig;
 import mezz.jei.api.runtime.IIngredientFilter;
 import mezz.jei.api.runtime.IIngredientListOverlay;
@@ -39,10 +43,16 @@ public class RuntimeRegistration implements IRuntimeRegistration {
 		this.ingredientManager = runtime.ingredientManager;
 		this.recipeTransferManager = runtime.recipeTransferManager;
 		this.screenHelper = runtime.screenHelper;
+		//? if >=21.1 {
+		this.bookmarkManager = new TMRVBookmarkManager(runtime);
+		//?}
 	}
 	
 	private final IIngredientListOverlay ingredientListOverlay = new JemiIngredientListOverlay();
 	private final IBookmarkOverlay bookmarkOverlay = new JemiBookmarkOverlay();
+	//? if >=21.1 {
+	private volatile IBookmarkManager bookmarkManager;
+	//?}
 	private final IRecipesGui recipesGui = new JemiRecipesGui();
 	private final IIngredientFilter ingredientFilter = new JemiIngredientFilter();
 	
@@ -55,6 +65,13 @@ public class RuntimeRegistration implements IRuntimeRegistration {
 	public void setBookmarkOverlay(@NotNull IBookmarkOverlay bookmarkOverlay) {
 		LOGGER.error(new UnsupportedOperationException());
 	}
+	
+	//? if >=21.1 {
+	@Override
+	public void setBookmarkManager(@NotNull IBookmarkManager bookmarkManager) {
+		this.bookmarkManager = bookmarkManager;
+	}
+	//?}
 	
 	@Override
 	public void setRecipesGui(@NotNull IRecipesGui recipesGui) {
@@ -115,6 +132,12 @@ public class RuntimeRegistration implements IRuntimeRegistration {
 	public IBookmarkOverlay getBookmarkOverlay() {
 		return bookmarkOverlay;
 	}
+	
+	//? if >=21.1 {
+	public IBookmarkManager getBookmarkManager() {
+		return bookmarkManager;
+	}
+	//?}
 	
 	public IRecipesGui getRecipesGui() {
 		return recipesGui;

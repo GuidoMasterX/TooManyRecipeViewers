@@ -46,7 +46,12 @@ import mezz.jei.library.load.registration.AdvancedRegistration;
 import mezz.jei.library.load.registration.GuiHandlerRegistration;
 import mezz.jei.library.load.registration.RecipeTransferRegistration;
 import mezz.jei.library.load.registration.SubtypeRegistration;
-import mezz.jei.library.plugins.vanilla.ingredients.ItemStackHelper;
+//? if <21.1 {
+/*import mezz.jei.library.plugins.vanilla.ingredients.ItemStackHelper;
+*///?}
+//? if >=21.1 {
+import dev.nolij.toomanyrecipeviewers.impl.jei.common.ingredients.ItemStackHelper;
+//?}
 import mezz.jei.library.plugins.vanilla.VanillaRecipeFactory;
 import mezz.jei.library.runtime.JeiHelpers;
 import mezz.jei.library.transfer.RecipeTransferHandlerHelper;
@@ -120,6 +125,7 @@ public final class EMIPlugin implements EmiPlugin {
 			
 			if (jeiPlugins != null) {
 				jeiPlugins.onRuntimeUnavailable();
+				jeiPlugins.shutdown();
 			}
 		}
 	}
@@ -167,7 +173,10 @@ public final class EMIPlugin implements EmiPlugin {
 		runtime.codecHelper = new CodecHelper(runtime.ingredientManager, runtime.focusFactory);
 		runtime.vanillaRecipeFactory = new VanillaRecipeFactory(runtime.itemStackHelper);
 		
-		runtime.blacklist = new IngredientBlacklistInternal();
+		//? if >=21.1
+		runtime.blacklist = new IngredientBlacklistInternal(runtime.ingredientManager);
+		//? if <21.1
+		//runtime.blacklist = new IngredientBlacklistInternal();
 		runtime.ingredientManager.registerIngredientListener(runtime.blacklist);
 		runtime.clientToggleState = new ClientToggleState();
 		final EditModeConfig.ISerializer serializer;

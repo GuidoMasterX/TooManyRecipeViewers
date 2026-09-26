@@ -33,8 +33,10 @@ public class TMRVRecipe<T> implements EmiRecipe, IDebuggableRecipe, TooManyRecip
 	private final List<EmiIngredient> catalysts;
 	private final boolean supportsRecipeTree;
 	
-	private @Nullable List<EmiIngredient> inputs;
-	private @Nullable List<EmiStack> outputs;
+	/** Immutable extraction result; null after a bake frees it, and rebuilt exactly once on demand. */
+	private record RecipeData(List<EmiIngredient> inputs, List<EmiStack> outputs) {}
+	
+	private volatile @Nullable RecipeData recipeData;
 	
 	public TMRVRecipe(TooManyRecipeViewers runtime, RecipeManager.Category<T> category, T jeiRecipe, ResourceLocation id) {
 		Objects.requireNonNull(category.getJEICategory());
@@ -46,9 +48,8 @@ public class TMRVRecipe<T> implements EmiRecipe, IDebuggableRecipe, TooManyRecip
 		this.id = id;
 		
 		final var recipeData = buildRecipe().extractEMIRecipeData();
-		inputs = recipeData.inputs();
+		this.recipeData = new RecipeData(recipeData.inputs(), recipeData.outputs());
 		catalysts = recipeData.catalysts();
-		outputs = recipeData.outputs();
 		supportsRecipeTree = recipeData.supportsRecipeTree();
 	}
 	
@@ -58,6 +59,22 @@ public class TMRVRecipe<T> implements EmiRecipe, IDebuggableRecipe, TooManyRecip
 		category.getJEICategory().setRecipe(builder, jeiRecipe, FocusGroup.EMPTY);
 		
 		return builder;
+	}
+	
+	/**
+	 * Rebuilds the layout at most once after a bake, even under concurrent access: without memoization
+	 * every post-bake {@code getInputs()}/{@code getOutputs()} call re-ran the plugin's whole
+	 * {@code setRecipe}, which is the single most expensive thing this class can do.
+	 */
+	private synchronized @NotNull RecipeData data() {
+		var data = this.recipeData;
+		if (data == null) {
+			final var extracted = buildRecipe().extractEMIRecipeData();
+			data = new RecipeData(extracted.inputs(), extracted.outputs());
+			this.recipeData = data;
+		}
+		
+		return data;
 	}
 	
 	@Override
@@ -72,10 +89,7 @@ public class TMRVRecipe<T> implements EmiRecipe, IDebuggableRecipe, TooManyRecip
 	
 	@Override
 	public List<EmiIngredient> getInputs() {
-		if (inputs != null)
-			return inputs;
-		
-		return buildRecipe().extractEMIRecipeData().inputs();
+		return data().inputs();
 	}
 	
 	@Override
@@ -85,10 +99,7 @@ public class TMRVRecipe<T> implements EmiRecipe, IDebuggableRecipe, TooManyRecip
 	
 	@Override
 	public List<EmiStack> getOutputs() {
-		if (outputs != null)
-			return outputs;
-		
-		return buildRecipe().extractEMIRecipeData().outputs();
+		return data().outputs();
 	}
 	
 	@Override
@@ -111,6 +122,9 @@ public class TMRVRecipe<T> implements EmiRecipe, IDebuggableRecipe, TooManyRecip
 	@Override
 	public void addWidgets(WidgetHolder widgets) {
 		final var builder = buildRecipe();
+		// the background is category-level, so plugins that build it per call only need to do so once
+		@SuppressWarnings("removal")
+		final var categoryBackground = category.getJEICategory().getBackground();
 		
 		final var rootWidget = widgets.add(new TMRVRecipeWidget(widgets, getDisplayWidth(), getDisplayHeight()) {
 			@SuppressWarnings("removal")
@@ -122,8 +136,6 @@ public class TMRVRecipe<T> implements EmiRecipe, IDebuggableRecipe, TooManyRecip
 				context.resetColor();
 				context.pop();
 				
-				@SuppressWarnings("DataFlowIssue")
-				final var categoryBackground = category.getJEICategory().getBackground();
 				if (categoryBackground != null) {
 					categoryBackground.draw(context.raw());
 				}
@@ -146,6 +158,10 @@ public class TMRVRecipe<T> implements EmiRecipe, IDebuggableRecipe, TooManyRecip
 		});
 		
 		rootWidget.addSlotWidgets(builder, this);
+		//? if >=21.1 {
+		//noinspection DataFlowIssue
+		category.getJEICategory().onDisplayedIngredientsUpdate(jeiRecipe, rootWidget.slotDrawablesView.getSlots(), FocusGroup.EMPTY);
+		//?}
 		//noinspection DataFlowIssue
 		category.getJEICategory().createRecipeExtras(rootWidget, jeiRecipe, FocusGroup.EMPTY);
 	}
@@ -157,8 +173,7 @@ public class TMRVRecipe<T> implements EmiRecipe, IDebuggableRecipe, TooManyRecip
 	
 	@Override
 	public void recipesBaked() throws IllegalStateException {
-		inputs = null;
-		outputs = null;
+		recipeData = null;
 	}
 	
 }

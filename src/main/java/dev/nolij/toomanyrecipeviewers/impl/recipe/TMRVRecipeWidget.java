@@ -14,7 +14,9 @@ import dev.nolij.toomanyrecipeviewers.impl.jei.api.gui.widgets.ScrollGridWidget;
 import dev.nolij.toomanyrecipeviewers.impl.widget.DeferredPlaceableWidget;
 import dev.nolij.toomanyrecipeviewers.impl.widget.DrawableWidget;
 import dev.nolij.toomanyrecipeviewers.impl.widget.FillingFlameWidget;
+//? if >=21.1 {
 import dev.nolij.toomanyrecipeviewers.impl.widget.JeiDrawableWidget;
+//?}
 import dev.nolij.toomanyrecipeviewers.impl.widget.TextWidget;
 import mezz.jei.api.gui.builder.ITooltipBuilder;
 import mezz.jei.api.gui.drawable.IDrawable;
@@ -25,7 +27,9 @@ import mezz.jei.api.gui.ingredient.IRecipeSlotsView;
 import mezz.jei.api.gui.inputs.IJeiGuiEventListener;
 import mezz.jei.api.gui.inputs.IJeiInputHandler;
 import mezz.jei.api.gui.placement.IPlaceable;
+//? if >=21.1 {
 import mezz.jei.api.gui.widgets.IDrawableWidget;
+//?}
 import mezz.jei.api.gui.widgets.IRecipeExtrasBuilder;
 import mezz.jei.api.gui.widgets.IRecipeWidget;
 import mezz.jei.api.gui.widgets.IScrollBoxWidget;
@@ -33,9 +37,15 @@ import mezz.jei.api.gui.widgets.IScrollGridWidget;
 import mezz.jei.api.gui.widgets.ISlottedRecipeWidget;
 import mezz.jei.api.gui.widgets.ITextWidget;
 import mezz.jei.api.recipe.RecipeIngredientRole;
-import mezz.jei.gui.input.InputType;
+//? if >=21.1 {
+import dev.nolij.toomanyrecipeviewers.impl.widget.TMRVScrollBoxWidget;
+import mezz.jei.common.input.InputType;
+import mezz.jei.common.input.UserInput;
+//?} else {
+/*import mezz.jei.gui.input.InputType;
 import mezz.jei.gui.input.UserInput;
 import mezz.jei.library.gui.widgets.ScrollBoxRecipeWidget;
+*///?}
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
@@ -199,15 +209,17 @@ abstract class TMRVRecipeWidget extends Widget implements IRecipeExtrasBuilder {
 		return widgets.add(new DrawableWidget(drawable));
 	}
 	
+	//? if >=21.1 {
 	@Override
 	public IDrawableWidget addDrawableWidget(IDrawable drawable) {
 		return widgets.add(new JeiDrawableWidget(drawable));
 	}
-	
+
 	@Override
 	public IDrawableWidget addTooltipArea(int x, int y, int width, int height) {
 		return widgets.add(new JeiDrawableWidget(x, y, width, height));
 	}
+	//?}
 	
 	@Override
 	public void addWidget(IRecipeWidget recipeWidget) {
@@ -235,7 +247,11 @@ abstract class TMRVRecipeWidget extends Widget implements IRecipeExtrasBuilder {
 	
 	@Override
 	public IScrollBoxWidget addScrollBoxWidget(int width, int height, int x, int y) {
-		final var widget = new ScrollBoxRecipeWidget(width, height, x, y);
+		//? if >=21.1 {
+		final var widget = new TMRVScrollBoxWidget(width, height, x, y);
+		//?} else {
+		/*final var widget = new ScrollBoxRecipeWidget(width, height, x, y);
+		*///?}
 		addWidget(widget);
 		addInputHandler(widget);
 		return widget;
@@ -270,25 +286,27 @@ abstract class TMRVRecipeWidget extends Widget implements IRecipeExtrasBuilder {
 		return new DeferredPlaceableWidget((x, y) -> widgets.add(new FillingFlameWidget(x, y, cookTime * 50)), EmiTexture.EMPTY_FLAME.width, EmiTexture.EMPTY_FLAME.height);
 	}
 	
+	//? if >=21.1 {
 	@Override
 	public IDrawableWidget addRecipeArrowWidget() {
 		return widgets.add(new JeiDrawableWidget(EmiTexture.EMPTY_ARROW));
 	}
-	
+
 	@Override
 	public IDrawableWidget addRecipePlusSignWidget() {
 		return widgets.add(new JeiDrawableWidget(EmiTexture.PLUS));
 	}
-	
+
 	@Override
 	public IDrawableWidget addAnimatedRecipeArrowWidget(int cookTime) {
 		return widgets.add(new JeiDrawableWidget(EmiTexture.EMPTY_ARROW, EmiTexture.FULL_ARROW, cookTime * 50L));
 	}
-	
+
 	@Override
 	public IDrawableWidget addAnimatedRecipeFlameWidget(int cookTime) {
 		return widgets.add(new JeiDrawableWidget(EmiTexture.EMPTY_FLAME, EmiTexture.FULL_FLAME, cookTime * 50L));
 	}
+	//?}
 	
 	@Override
 	public ITextWidget addText(List<FormattedText> lines, int maxWidth, int maxHeight) {

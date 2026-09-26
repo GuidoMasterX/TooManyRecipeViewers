@@ -3,7 +3,6 @@ package dev.nolij.toomanyrecipeviewers.impl.jei.api.runtime.config;
 //? if >=21.1 {
 import mezz.jei.api.runtime.config.IJeiConfigValue;
 import mezz.jei.api.runtime.config.IJeiConfigValueSerializer;
-import mezz.jei.common.config.file.serializers.DeserializeResult;
 import net.minecraft.network.chat.Component;
 
 import java.util.Collection;
@@ -58,7 +57,17 @@ public record JEIConfigValue<T>(T value) implements IJeiConfigValue<T> {
 			
 			@Override
 			public IDeserializeResult<T> deserialize(String s) {
-				return new DeserializeResult<>(value);
+				return new IDeserializeResult<>() {
+					@Override
+					public Optional<T> getResult() {
+						return Optional.of(value);
+					}
+					
+					@Override
+					public List<String> getErrors() {
+						return List.of();
+					}
+				};
 			}
 			
 			@Override

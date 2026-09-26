@@ -36,6 +36,7 @@ public class TMRVStackMixin<T> implements ITypedIngredient<T> {
 		return type.equals(otherType) ? (ITypedIngredient<V>) this : null;
 	}
 	
+	//? if >=21.1 {
 	@Override
 	public ITypedIngredient<T> normalize(IIngredientHelper<T> helper) {
 		final T normalized = helper.normalizeIngredient(ingredient);
@@ -43,9 +44,10 @@ public class TMRVStackMixin<T> implements ITypedIngredient<T> {
 			return null;
 		if (normalized == ingredient)
 			return this;
-		
+
 		//noinspection unchecked
 		return (ITypedIngredient<T>) (Object) TMRVStack.create(type, helper, renderer, normalized);
 	}
+	//?}
 	
 }

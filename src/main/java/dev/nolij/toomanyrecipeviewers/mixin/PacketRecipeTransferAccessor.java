@@ -1,6 +1,10 @@
 package dev.nolij.toomanyrecipeviewers.mixin;
 
-import mezz.jei.common.network.packets.PacketRecipeTransfer;
+//? if >=21.1 {
+import mezz.jei.common.network.packets.legacy.PacketRecipeTransfer;
+//?} else {
+/*import mezz.jei.common.network.packets.PacketRecipeTransfer;
+*///?}
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 

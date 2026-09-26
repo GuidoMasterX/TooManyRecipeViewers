@@ -79,15 +79,17 @@ public abstract class FluidEmiStackMixin implements ITypedIngredient<FluidStack>
 		return amount;
 	}
 	
+	//? if >=21.1 {
 	@Override
 	public ITypedIngredient<FluidStack> normalize(IIngredientHelper<FluidStack> helper) {
 		final FluidStack normalized = helper.normalizeIngredient(getIngredient());
 		if (!helper.isValidIngredient(normalized))
 			return null;
-		
+
 		//noinspection unchecked
 		return (ITypedIngredient<FluidStack>) (Object) FluidEmiStack.of(normalized.getFluid(), normalized.getComponentsPatch(), normalized.getAmount());
 	}
+	//?}
 	
 	@Override
 	public EmiStack tmrv$normalize() {

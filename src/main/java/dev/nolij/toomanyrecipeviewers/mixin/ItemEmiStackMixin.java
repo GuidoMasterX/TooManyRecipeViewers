@@ -57,15 +57,17 @@ public abstract class ItemEmiStackMixin implements ITypedIngredient<ItemStack>, 
 		return Optional.of(getIngredient());
 	}
 	
+	//? if >=21.1 {
 	@Override
 	public ITypedIngredient<ItemStack> normalize(IIngredientHelper<ItemStack> helper) {
 		final ItemStack normalized = helper.normalizeIngredient(getIngredient());
 		if (!helper.isValidIngredient(normalized))
 			return null;
-		
+
 		//noinspection unchecked
 		return (ITypedIngredient<ItemStack>) (Object) ItemEmiStack.of(normalized);
 	}
+	//?}
 	
 	@Override
 	public Item tmrv$getItem() {

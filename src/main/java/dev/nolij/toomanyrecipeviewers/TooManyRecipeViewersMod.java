@@ -2,7 +2,7 @@ package dev.nolij.toomanyrecipeviewers;
 
 //? if >=21.1 {
 import net.neoforged.fml.common.Mod;
-import mezz.jei.common.network.packets.PacketRecipeTransfer;
+import mezz.jei.common.network.packets.legacy.PacketRecipeTransfer;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.common.NeoForge;
@@ -17,7 +17,6 @@ import net.neoforged.fml.loading.FMLEnvironment;
 import dev.emi.emi.config.EmiConfig;
 import dev.emi.emi.jemi.JemiPlugin;
 import dev.nolij.libnolij.refraction.Refraction;
-import dev.nolij.toomanyrecipeviewers.impl.jei.common.config.JEIClientConfigs;
 import dev.nolij.toomanyrecipeviewers.plugin.EMIPlugin;
 import dev.nolij.toomanyrecipeviewers.plugin.JEIPluginManager;
 import mezz.jei.common.Internal;
@@ -58,9 +57,9 @@ public class TooManyRecipeViewersMod {
 		Internal.setKeyMappings(jeiKeyMappings);
 		JemiPlugin.runtime = staticJEIRuntime;
 		
-		Internal.setJeiClientConfigs(new JEIClientConfigs());
-		
-		modEventBus.addListener(this::onRegisterClientReloadListeners);
+		//? if <21.1 {
+		/*modEventBus.addListener(this::onRegisterClientReloadListeners);
+		*///?}
 		//? if >=21.1 {
 		NeoForge
 		//?} else
@@ -75,14 +74,11 @@ public class TooManyRecipeViewersMod {
 		EMIPlugin.onRuntimeUnavailable();
 	}
 	
-	private void onRegisterClientReloadListeners(RegisterClientReloadListenersEvent event) {
-		event.registerReloadListener(Internal.getTextures()
-			//? if >=21.1 {
-			.getGuiSpriteManager()
-			//?} else
-			//.getSpriteUploader()
-		);
+	//? if <21.1 {
+	/*private void onRegisterClientReloadListeners(RegisterClientReloadListenersEvent event) {
+		event.registerReloadListener(Internal.getTextures().getSpriteUploader());
 	}
+	*///?}
 	
 	//? if >=21.1 {
 	private void onRegisterPayloadHandlersEvent(RegisterPayloadHandlersEvent event) {

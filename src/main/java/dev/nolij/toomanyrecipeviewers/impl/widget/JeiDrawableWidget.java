@@ -1,3 +1,4 @@
+//? if >=21.1 {
 package dev.nolij.toomanyrecipeviewers.impl.widget;
 
 import dev.emi.emi.api.render.EmiTexture;
@@ -27,6 +28,7 @@ public class JeiDrawableWidget extends Widget implements IDrawableWidget {
 	private final long animationTime;
 	
 	private final int width, height;
+	private int x, y;
 	private @Nullable IRecipeWidgetTooltipCallback tooltipCallback;
 	
 	public JeiDrawableWidget(IDrawable drawable) {
@@ -157,3 +159,4 @@ public class JeiDrawableWidget extends Widget implements IDrawableWidget {
 	}
 	
 }
+//?}

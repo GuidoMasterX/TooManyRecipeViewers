@@ -22,6 +22,7 @@ import mezz.jei.common.util.ImmutableRect2i;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
 import net.minecraft.client.renderer.Rect2i;
+import net.minecraft.tags.TagKey;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 
@@ -86,6 +87,10 @@ public class TMRVSlotWidget extends SlotWidget implements ITMRVRecipeSlotDrawabl
 	
 	private final List<IRecipeSlotRichTooltipCallback> tooltipCallbacks = new ArrayList<>();
 	
+	@Nullable
+	private Bounds cachedBounds = null;
+	private boolean cachedBoundsOutput = false;
+	
 	public TMRVSlotWidget(IngredientManager ingredientManager, RecipeIngredientRole role, ImmutableRect2i rect, Map<IIngredientType<?>, IIngredientRenderer<?>> rendererOverrides) {
 		super(ErrorEmiStack.INSTANCE, rect.x(), rect.y());
 		this.ingredientManager = ingredientManager;
@@ -147,8 +152,13 @@ public class TMRVSlotWidget extends SlotWidget implements ITMRVRecipeSlotDrawabl
 		if (!visible)
 			return Bounds.EMPTY;
 		
-		final var rect = this.rect.expandBy(this.output ? 6 : 1);
-		return new Bounds(rect.x(), rect.y(), rect.width(), rect.height());
+		if (cachedBounds == null || cachedBoundsOutput != this.output) {
+			final var rect = this.rect.expandBy(this.output ? 6 : 1);
+			this.cachedBoundsOutput = this.output;
+			this.cachedBounds = new Bounds(rect.x(), rect.y(), rect.width(), rect.height());
+		}
+		
+		return cachedBounds;
 	}
 	
 	@Override
@@ -206,6 +216,7 @@ public class TMRVSlotWidget extends SlotWidget implements ITMRVRecipeSlotDrawabl
 	@Override
 	public void setPosition(int x, int y) {
 		this.rect = new ImmutableRect2i(x, y, rect.width(), rect.height());
+		this.cachedBounds = null;
 	}
 	
 	@Override
@@ -220,7 +231,11 @@ public class TMRVSlotWidget extends SlotWidget implements ITMRVRecipeSlotDrawabl
 	
 	@Override
 	public Optional<ITypedIngredient<?>> getDisplayedIngredient() {
-		return getAllIngredients().findFirst();
+		final var ingredients = getActiveIngredientCollector().getCollectedIngredients();
+		if (ingredients.isEmpty())
+			return Optional.empty();
+		
+		return Optional.ofNullable(ingredients.get(0));
 	}
 	
 	@Override
@@ -236,6 +251,21 @@ public class TMRVSlotWidget extends SlotWidget implements ITMRVRecipeSlotDrawabl
 	@Override
 	public Optional<String> getSlotName() {
 		return Optional.ofNullable(name);
+	}
+	
+	//? if >=21.1
+	@Override
+	public Optional<TagKey<?>> getTagKey() {
+		//? if >=21.1
+		return TMRVTagKeys.getTagKeyEquivalent(ingredientManager, getActiveIngredientCollector().getCollectedIngredients());
+		//? if <21.1
+		//return Optional.empty();
+	}
+	
+	//? if >=21.1
+	@Override
+	public Stream<ITypedIngredient<?>> getDisplayedIngredients() {
+		return getAllIngredients();
 	}
 	//endregion
 	

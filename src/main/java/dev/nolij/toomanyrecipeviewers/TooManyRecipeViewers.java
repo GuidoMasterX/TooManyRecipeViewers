@@ -22,6 +22,9 @@ import mezz.jei.api.recipe.IRecipeManager;
 import mezz.jei.api.recipe.RecipeType;
 import mezz.jei.api.recipe.transfer.IRecipeTransferManager;
 import mezz.jei.api.recipe.vanilla.IVanillaRecipeFactory;
+//? if >=21.1 {
+import mezz.jei.api.runtime.IBookmarkManager;
+//?}
 import mezz.jei.api.runtime.IBookmarkOverlay;
 import mezz.jei.api.runtime.IEditModeConfig;
 import mezz.jei.api.runtime.IIngredientFilter;
@@ -45,7 +48,12 @@ import mezz.jei.library.ingredients.IngredientVisibility;
 import mezz.jei.library.ingredients.subtypes.SubtypeManager;
 import mezz.jei.library.plugins.vanilla.anvil.SmithingRecipeCategory;
 import mezz.jei.library.plugins.vanilla.crafting.CraftingRecipeCategory;
-import mezz.jei.library.plugins.vanilla.ingredients.ItemStackHelper;
+//? if <21.1 {
+/*import mezz.jei.library.plugins.vanilla.ingredients.ItemStackHelper;
+*///?}
+//? if >=21.1 {
+import dev.nolij.toomanyrecipeviewers.impl.jei.common.ingredients.ItemStackHelper;
+//?}
 import mezz.jei.library.runtime.JeiHelpers;
 import mezz.jei.neoforge.platform.FluidHelper;
 import net.minecraft.resources.ResourceLocation;
@@ -245,6 +253,13 @@ public final class TooManyRecipeViewers {
 		public IBookmarkOverlay getBookmarkOverlay() {
 			return runtime.jeiRuntime.getBookmarkOverlay();
 		}
+		
+		//? if >=21.1 {
+		@Override
+		public IBookmarkManager getBookmarkManager() {
+			return runtime.jeiRuntime.getBookmarkManager();
+		}
+		//?}
 		
 		@Override
 		public IJeiHelpers getJeiHelpers() {

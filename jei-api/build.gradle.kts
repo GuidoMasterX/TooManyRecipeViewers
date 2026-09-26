@@ -169,6 +169,7 @@ tasks.shadowJar {
 		"META-INF/mods.toml",
 		"META-INF/neoforge.mods.toml",
 		"mezz/jei/api/**",
+		"mezz/jei/modshade/net/mezzdev/deduplicatingrunner/**/*.class",
 		"mezz/jei/common/codecs/**/*.class", //
 		"mezz/jei/common/collect/*MultiMap.class",
 		"mezz/jei/common/collect/Table.class",
@@ -189,15 +190,18 @@ tasks.shadowJar {
 		"mezz/jei/common/config/RecipeSorterStage.class",
 		"mezz/jei/common/Constants.class",
 		"mezz/jei/common/gui/**/*.class",
-        "mezz/jei/common/input/**/I*.class",
-		"mezz/jei/common/Internal.class",
-        "mezz/jei/common/ingredients/ITypedIngredientFactory.class",
+		"mezz/jei/common/input/**/I*.class",
+		"mezz/jei/common/input/keys/JeiKey*.class",
+		"mezz/jei/common/Internal*.class",
+		"mezz/jei/common/ingredients/**/*.class",
         "mezz/jei/common/input/ClickableIngredient.class",
         "mezz/jei/common/input/ClickableIngredientFactory*.class",
 		"mezz/jei/common/JeiFeatures.class",
 		"mezz/jei/common/network/codecs/*.class",
 		"mezz/jei/common/network/packets/*.class",
+		"mezz/jei/common/network/packets/legacy/*.class",
 		"mezz/jei/common/network/I*.class",
+		"mezz/jei/common/network/ClientPacketContext.class",
 		"mezz/jei/common/network/PacketIdServer.class",
 		"mezz/jei/common/network/ServerPacketContext.class",
 		"mezz/jei/common/platform/*.class",
@@ -206,12 +210,11 @@ tasks.shadowJar {
 		"mezz/jei/common/transfer/**/*.class",
 		"mezz/jei/common/util/DelayedExecutor.class",
 		"mezz/jei/common/util/ErrorUtil.class",
+		"mezz/jei/common/util/LimitedLogger.class",
 		"mezz/jei/common/util/ExpandNewLineTextAcceptor.class",
 		"mezz/jei/common/util/function/LazySupplier.class",
 		"mezz/jei/common/util/IDelayedExecutor.class",
 		"mezz/jei/common/util/Immutable*2i.class",
-		"mezz/jei/common/util/HorizontalAlignment.class",
-		"mezz/jei/common/util/VerticalAlignment.class",
 		"mezz/jei/common/util/MathUtil.class",
 		"mezz/jei/common/util/NavigationVisibility.class",
 		"mezz/jei/common/util/Pair.class",
@@ -219,17 +222,15 @@ tasks.shadowJar {
 		"mezz/jei/common/util/RegistryUtil.class",
 		"mezz/jei/common/util/SafeIngredientUtil.class",
 		"mezz/jei/common/util/StackHelper.class",
-		"mezz/jei/common/util/StringUtil.class",
+		"mezz/jei/common/util/StringUtil*.class",
+		"mezz/jei/common/util/TagUtil.class",
 		"mezz/jei/common/util/TickTimer.class",
 		"mezz/jei/common/util/Translator.class",
-		"mezz/jei/common/util/WeakList.class",
-		"mezz/jei/core/collect/*MultiMap.class",
-		"mezz/jei/core/collect/Table.class",
-		"mezz/jei/core/search/SearchMode.class",
-		"mezz/jei/core/util/function/LazySupplier.class",
-		"mezz/jei/core/util/Pair.class",
-		"mezz/jei/core/util/WeakList.class",
-		"mezz/jei/gui/input/UserInput.class",
+		"mezz/jei/common/input/UserInput*.class",
+		"mezz/jei/common/input/InputType.class",
+		"mezz/jei/common/input/KeyNameUtil.class",
+		"mezz/jei/common/input/MouseUtil.class",
+		"mezz/jei/gui/input/UserInput*.class",
 		"mezz/jei/gui/input/InputType.class",
 		"mezz/jei/library/color/**/*.class",
 		"mezz/jei/library/config/ColorNameConfig.class",
@@ -251,6 +252,10 @@ tasks.shadowJar {
 		"mezz/jei/library/render/**/*.class",
 		"mezz/jei/library/recipes/CraftingExtensionHelper*.class",
 		"mezz/jei/library/recipes/ExtendableRecipeCategoryHelper*.class",
+		"mezz/jei/library/recipes/RecipeManagerInternal.class",
+		"mezz/jei/library/recipes/RecipeCatalystBuilder.class",
+		"mezz/jei/library/recipes/PluginManager.class",
+		"mezz/jei/library/recipes/collect/*.class",
 		"mezz/jei/library/recipes/RecipeTransferManager.class",
 		"mezz/jei/library/recipes/UniversalRecipeTransferHandlerAdapter.class",
 		"mezz/jei/library/runtime/**/*.class",
@@ -265,10 +270,22 @@ tasks.shadowJar {
 		"mezz/jei/**/package-info.*",
 	)
 	
+	val mezzdevReferences = mutableMapOf<String, Boolean>()
+	exclude {
+		val name = it.relativePath.pathString
+		if (!name.endsWith(".class")) {
+			return@exclude false
+		}
+		mezzdevReferences.getOrPut(name) {
+			it.file.readBytes().toString(Charsets.ISO_8859_1).contains("net/mezzdev/config")
+		}
+	}
+	
 	inputs.property("included", included.sorted().fold("") { out, value -> "${out}${value};" })
 	inputs.property("excluded", excluded.sorted().fold("") { out, value -> "${out}${value};" })
 	include(included)
 	exclude(excluded)
+	relocate("mezz/jei/modshade/net/mezzdev/deduplicatingrunner", "net/mezzdev/deduplicatingrunner")
 }
 
 tasks.assemble {

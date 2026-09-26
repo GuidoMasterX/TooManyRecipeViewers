@@ -51,6 +51,10 @@ import dev.nolij.toomanyrecipeviewers.TooManyRecipeViewers;
 import dev.nolij.toomanyrecipeviewers.impl.ingredient.ErrorEmiStack;
 import dev.nolij.toomanyrecipeviewers.impl.jei.api.runtime.IngredientManager;
 import dev.nolij.toomanyrecipeviewers.impl.jei.api.gui.builder.RecipeLayoutBuilder;
+//? if >=21.1 {
+import dev.nolij.toomanyrecipeviewers.impl.jei.api.gui.builder.TMRVIngredientCollector;
+import mezz.jei.api.gui.builder.IIngredientAcceptor;
+//?}
 import dev.nolij.toomanyrecipeviewers.impl.recipe.ExtendedCraftingRecipe;
 import dev.nolij.toomanyrecipeviewers.impl.recipe.ExtendedRecipe;
 import dev.nolij.toomanyrecipeviewers.impl.recipe.ExtendedSmithingRecipe;
@@ -144,6 +148,9 @@ import static dev.nolij.toomanyrecipeviewers.TooManyRecipeViewersMod.LOGGER;
 
 @SuppressWarnings("NonExtendableApiUsage")
 public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistration, IRecipeCatalystRegistration, IVanillaCategoryExtensionRegistration, TooManyRecipeViewers.ILockable, TooManyRecipeViewers.IPostBakeListener {
+	
+	/** Serializes the mutations that async plugin workers push into EMI's non-thread-safe registry. */
+	private static final Object REGISTRATION_LOCK = new Object();
 	
 	public static final Map<RecipeType<?>, EmiRecipeCategory> vanillaJEITypeEMICategoryMap =
 		ImmutableMap.<RecipeType<?>, EmiRecipeCategory>builder()
@@ -283,6 +290,13 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 			public Stream<ITypedIngredient<?>> get() {
 				return getRecipeCatalystStream(recipeType, includeHidden);
 			}
+			
+			//? if >=21.1 {
+			@Override
+			public Stream<Consumer<IIngredientAcceptor<?>>> getGroups() {
+				return getRecipeCatalystGroups(recipeType);
+			}
+			//?}
 			
 			@Override
 			public <V> Stream<V> get(IIngredientType<V> ingredientType) {
@@ -498,16 +512,21 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 			final var recipe = category.recipe(jeiRecipe);
 			recipe.setPlugin(plugin);
 			final var emiRecipe = Objects.requireNonNull(recipe.getEMIRecipe());
-			registry.addRecipe(emiRecipe);
-			if (vanillaJEITypeEMICategoryMap.containsKey(jeiRecipeType) && 
-				!(emiRecipe instanceof ExtendedRecipe<?>)) {
-				final var originalID = recipe.getOriginalID();
-				if (originalID != null) {
-					if (emiRecipe instanceof TMRVRecipe<?>)
-						LOGGER.warn("Recipe replacement for {} will not render properly!", originalID);
-					
-					replacementRecipes.add(emiRecipe);
-					replacedRecipeIDs.add(originalID);
+			// ponytail: async plugin workers all funnel through here, and EMI's registry collections are
+			// plain lists/maps. the expensive part (building the recipe) stays parallel; only the
+			// registration itself is serialized. per-plugin output buffers would be the alternative.
+			synchronized (REGISTRATION_LOCK) {
+				registry.addRecipe(emiRecipe);
+				if (vanillaJEITypeEMICategoryMap.containsKey(jeiRecipeType) && 
+					!(emiRecipe instanceof ExtendedRecipe<?>)) {
+					final var originalID = recipe.getOriginalID();
+					if (originalID != null) {
+						if (emiRecipe instanceof TMRVRecipe<?>)
+							LOGGER.warn("Recipe replacement for {} will not render properly!", originalID);
+						
+						replacementRecipes.add(emiRecipe);
+						replacedRecipeIDs.add(originalID);
+					}
 				}
 			}
 		} catch (RuntimeException | LinkageError e) {
@@ -530,6 +549,7 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 				.map(this::category)
 				.map(Category::getJEICategory)
 				.filter(Objects::nonNull)
+				// widens the captured `? extends IRecipeCategory<?>` to `IRecipeCategory<?>`
 				.map((Function<IRecipeCategory<?>, IRecipeCategory<?>>) x -> x)
 				.toList();
 		
@@ -552,7 +572,7 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 			categoryStream = getRecipeTypes(focuses)
 				.map(x -> category(x).getJEICategory())
 				.filter(Objects::nonNull)
-				.map(x -> (IRecipeCategory<?>) x);
+				.map((Function<IRecipeCategory<?>, IRecipeCategory<?>>) x -> x);
 			
 			// non-empty recipeCategories => narrow the results to just ones in recipeCategories
 			if (!recipeCategories.isEmpty()) {
@@ -680,7 +700,7 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 		final var emiCategory = category.getEMICategory();
 		
 		for (final var catalyst : catalysts) {
-			registry.addWorkstation(emiCategory, ingredientManager.getEMIStack(catalyst));
+			addWorkstation(emiCategory, ingredientManager.getEMIStack(catalyst));
 		}
 	}
 	
@@ -693,7 +713,7 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 		final var emiCategory = category.getEMICategory();
 		
 		for (final var catalyst : catalysts) {
-			registry.addWorkstation(emiCategory, ingredientManager.getEMIStack(catalystType, catalyst));
+			addWorkstation(emiCategory, ingredientManager.getEMIStack(catalystType, catalyst));
 		}
 	}
 	
@@ -706,7 +726,7 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 			final var category = category(recipeType);
 			final var emiCategory = category.getEMICategory();
 			
-			registry.addWorkstation(emiCategory, ingredientManager.getEMIStack(catalystType, catalyst));
+			addWorkstation(emiCategory, ingredientManager.getEMIStack(catalystType, catalyst));
 		}
 	}
 	
@@ -719,9 +739,54 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 			final var category = category(recipeType);
 			final var emiCategory = category.getEMICategory();
 			
-			registry.addWorkstation(emiCategory, ingredientManager.getEMIStack(catalyst));
+			addWorkstation(emiCategory, ingredientManager.getEMIStack(catalyst));
 		}
 	}
+	
+	// ponytail: error placeholders are not real workstations, registering them shows phantom catalysts
+	private void addWorkstation(EmiRecipeCategory emiCategory, EmiIngredient catalyst) {
+		if (catalyst.isEmpty() || catalyst instanceof ErrorEmiStack)
+			return;
+		
+		synchronized (REGISTRATION_LOCK) {
+			registry.addWorkstation(emiCategory, catalyst);
+		}
+	}
+	
+	//? if >=21.1 {
+	@Override
+	public void addRecipeCatalyst(RecipeType<?> recipeType, Consumer<IIngredientAcceptor<?>> catalystGroup) {
+		if (locked)
+			throw new IllegalStateException();
+		
+		final var category = category(recipeType);
+		final var emiCategory = category.getEMICategory();
+		
+		final var collector = new TMRVIngredientCollector(ingredientManager);
+		catalystGroup.accept(collector);
+		final var collected = collector.getCollectedIngredients();
+		
+		for (final var ingredient : collected) {
+			addWorkstation(emiCategory, ingredientManager.getEMIStack(ingredient));
+		}
+		
+		synchronized (recipeCatalystGroups) {
+			recipeCatalystGroups.computeIfAbsent(category, _ -> new ArrayList<>()).add(List.copyOf(collected));
+		}
+	}
+	
+	private Stream<Consumer<IIngredientAcceptor<?>>> getRecipeCatalystGroups(RecipeType<?> recipeType) {
+		final List<List<ITypedIngredient<?>>> groups;
+		synchronized (recipeCatalystGroups) {
+			groups = recipeCatalystGroups.get(category(recipeType));
+		}
+		if (groups == null) {
+			return Stream.empty();
+		}
+		
+		return groups.stream().map(group -> (Consumer<IIngredientAcceptor<?>>) acceptor -> group.forEach(acceptor::addTypedIngredient));
+	}
+	//?}
 	//endregion
 	
 	//region IVanillaCategoryExtensionRegistration
@@ -1062,6 +1127,11 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 	//region RecipeCategory
 	private final Map<RecipeType<?>, Category<?>> jeiRecipeTypeMap = Collections.synchronizedMap(new Object2ReferenceOpenHashMap<>());
 	private final Map<EmiRecipeCategory, Category<?>> emiCategoryMap = Collections.synchronizedMap(new Reference2ReferenceOpenHashMap<>());
+	//? if >=21.1 {
+		// ponytail: written during catalyst registration, read from the render thread; both sides lock.
+		private final Map<Category<?>, List<List<ITypedIngredient<?>>>> recipeCatalystGroups =
+			Collections.synchronizedMap(new Reference2ReferenceOpenHashMap<>());
+	//?}
 	
 	public <T> Category<T> category(
 		@Nullable IRecipeCategory<T> jeiCategory,
@@ -1181,7 +1251,7 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 		private final Map<T, Recipe> jeiRecipeMap = Collections.synchronizedMap(new Reference2ReferenceOpenHashMap<>());
 		private final Map<EmiRecipe, Recipe> emiRecipeMap = Collections.synchronizedMap(new Reference2ReferenceOpenHashMap<>());
 		
-		public Recipe recipe(@Nullable T jeiRecipe, @Nullable EmiRecipe emiRecipe) {
+		public synchronized Recipe recipe(@Nullable T jeiRecipe, @Nullable EmiRecipe emiRecipe) {
 			if (jeiRecipe == null && emiRecipe == null)
 				throw new IllegalArgumentException();
 			

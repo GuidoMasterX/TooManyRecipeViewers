@@ -7,7 +7,11 @@ import dev.nolij.toomanyrecipeviewers.impl.ingredient.ErrorIngredient;
 import dev.nolij.toomanyrecipeviewers.util.IStackish;
 import mezz.jei.api.ingredients.ITypedIngredient;
 import mezz.jei.api.runtime.IIngredientManager;
-import mezz.jei.library.ingredients.TypedIngredient;
+//? if >=21.1 {
+import mezz.jei.common.ingredients.TypedIngredient;
+//?} else {
+/*import mezz.jei.library.ingredients.TypedIngredient;
+*///?}
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -25,11 +29,13 @@ public class TypedIngredientMixin {
 //		}
 //	}
 	
-	@Inject(method = "defensivelyCopyTypedIngredientFromApi", at = @At("HEAD"), cancellable = true)
+	//? if <21.1 {
+	/*@Inject(method = "defensivelyCopyTypedIngredientFromApi", at = @At("HEAD"), cancellable = true)
 	private static <T> void tmrv$defensivelyCopyTypedIngredientFromApi$HEAD(IIngredientManager ingredientManager, ITypedIngredient<T> value, CallbackInfoReturnable<ITypedIngredient<T>> cir) {
 		if (value instanceof IStackish<?> || value == ErrorIngredient.TYPED_INSTANCE) {
 			cir.setReturnValue(value);
 		}
 	}
+	*///?}
 	
 }

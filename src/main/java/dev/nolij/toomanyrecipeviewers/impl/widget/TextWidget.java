@@ -5,7 +5,9 @@ import dev.emi.emi.api.widget.Widget;
 import dev.emi.emi.runtime.EmiDrawContext;
 import mezz.jei.api.gui.placement.HorizontalAlignment;
 import mezz.jei.api.gui.placement.VerticalAlignment;
+//? if >=21.1 {
 import mezz.jei.api.gui.widgets.IRecipeWidgetTooltipCallback;
+//?}
 import mezz.jei.api.gui.widgets.ITextWidget;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -98,6 +100,7 @@ public class TextWidget extends Widget implements ITextWidget {
 		return this;
 	}
 	
+	//? if >=21.1 {
 	@Override
 	public ITextWidget setTooltip(FormattedText text) {
 		delegate.setTooltip(text);
@@ -121,6 +124,7 @@ public class TextWidget extends Widget implements ITextWidget {
 		delegate.setTooltip(tooltipCallback);
 		return this;
 	}
+	//?}
 	//endregion
 	
 }

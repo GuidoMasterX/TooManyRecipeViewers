@@ -14,8 +14,16 @@ import mezz.jei.api.ingredients.IIngredientHelper;
 import mezz.jei.api.ingredients.IIngredientRenderer;
 import mezz.jei.api.ingredients.IIngredientType;
 import mezz.jei.api.ingredients.ITypedIngredient;
-import mezz.jei.library.ingredients.TypedIngredient;
-import mezz.jei.library.ingredients.itemStacks.TypedItemStack;
+//? if >=21.1 {
+import mezz.jei.common.ingredients.TypedIngredient;
+//?} else {
+/*import mezz.jei.library.ingredients.TypedIngredient;
+*///?}
+//? if >=21.1 {
+import mezz.jei.common.ingredients.itemStacks.TypedItemStack;
+//?} else {
+/*import mezz.jei.library.ingredients.itemStacks.TypedItemStack;
+*///?}
 import net.minecraft.core.component.DataComponentPatch;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ItemLike;
@@ -34,6 +42,24 @@ public class TMRVIngredientCollector implements IIngredientAcceptor<TMRVIngredie
 	private final IngredientManager ingredientManager;
 	private final ArrayList<ITypedIngredient<?>> collectedIngredients = new ArrayList<>();
 	
+	@Nullable
+	private List<ITypedIngredient<?>> collectedCache;
+	@Nullable
+	private List<EmiStack> emiStacksCache;
+	@Nullable
+	private EmiIngredient emiIngredientCache;
+	@Nullable
+	private EmiIngredient overriddenIngredientCache;
+	@Nullable
+	private Map<IIngredientType<?>, IIngredientRenderer<?>> overriddenIngredientCacheKey;
+	
+	private void invalidate() {
+		collectedCache = null;
+		emiStacksCache = null;
+		emiIngredientCache = null;
+		overriddenIngredientCache = null;
+	}
+	
 	public TMRVIngredientCollector(IngredientManager ingredientManager) {
 		this.ingredientManager = ingredientManager;
 	}
@@ -43,7 +69,10 @@ public class TMRVIngredientCollector implements IIngredientAcceptor<TMRVIngredie
 	}
 	
 	public List<ITypedIngredient<?>> getCollectedIngredients() {
-		return stream().toList();
+		List<ITypedIngredient<?>> result = collectedCache;
+		if (result == null)
+			this.collectedCache = result = List.copyOf(collectedIngredients);
+		return result;
 	}
 	
 	public boolean isEmpty() {
@@ -51,15 +80,27 @@ public class TMRVIngredientCollector implements IIngredientAcceptor<TMRVIngredie
 	}
 	
 	public List<EmiStack> getEMIStacks() {
-		return collectedIngredients.stream().map(ingredientManager::getEMIStack).toList();
+		List<EmiStack> result = emiStacksCache;
+		if (result == null)
+			this.emiStacksCache = result = collectedIngredients.stream().map(ingredientManager::getEMIStack).toList();
+		return result;
 	}
 	
 	public EmiIngredient getEMIIngredient() {
-		return EmiIngredient.of(getEMIStacks());
+		EmiIngredient result = emiIngredientCache;
+		if (result == null)
+			this.emiIngredientCache = result = EmiIngredient.of(getEMIStacks());
+		return result;
 	}
 	
 	public EmiIngredient getEMIIngredient(Map<IIngredientType<?>, IIngredientRenderer<?>> rendererOverrides) {
-		return EmiIngredient.of(collectedIngredients.stream()
+		if (rendererOverrides.isEmpty())
+			return getEMIIngredient();
+		
+		if (overriddenIngredientCache != null && rendererOverrides == overriddenIngredientCacheKey)
+			return overriddenIngredientCache;
+		
+		final var result = EmiIngredient.of(collectedIngredients.stream()
 			.map(typedIngredient -> {
 				final var type = typedIngredient.getType();
 				if (!rendererOverrides.containsKey(type))
@@ -69,10 +110,15 @@ public class TMRVIngredientCollector implements IIngredientAcceptor<TMRVIngredie
 				return TMRVStack.create((IIngredientType) type, (IIngredientHelper) ingredientManager.getIngredientHelper(type), (IIngredientRenderer) rendererOverrides.get(type), typedIngredient.getIngredient());
 			})
 			.toList());
+		
+		this.overriddenIngredientCacheKey = rendererOverrides;
+		this.overriddenIngredientCache = result;
+		return result;
 	}
 	
 	public void copy(TMRVIngredientCollector other) {
 		collectedIngredients.addAll(other.collectedIngredients);
+		invalidate();
 	}
 	
 	private TMRVIngredientCollector addEMIStack(EmiStack emiStack) {
@@ -82,6 +128,7 @@ public class TMRVIngredientCollector implements IIngredientAcceptor<TMRVIngredie
 			collectedIngredients.add(ErrorIngredient.TYPED_INSTANCE);
 		}
 		
+		invalidate();
 		return this;
 	}
 	
@@ -98,6 +145,7 @@ public class TMRVIngredientCollector implements IIngredientAcceptor<TMRVIngredie
 			collectedIngredients.add(typedIngredient != null ? typedIngredient : ErrorIngredient.TYPED_INSTANCE);
 		}
 		
+		invalidate();
 		return this;
 	}
 	
@@ -120,6 +168,7 @@ public class TMRVIngredientCollector implements IIngredientAcceptor<TMRVIngredie
 				collectedIngredients.add(ErrorIngredient.TYPED_INSTANCE);
 		}
 		
+		invalidate();
 		return this;
 	}
 	
@@ -130,10 +179,14 @@ public class TMRVIngredientCollector implements IIngredientAcceptor<TMRVIngredie
 		} else if (typedIngredient instanceof IStackish<?>) {
 			collectedIngredients.add(typedIngredient);
 		} else {
-			final var copy = TypedIngredient.defensivelyCopyTypedIngredientFromApi(ingredientManager, typedIngredient);
+			//? if >=21.1
+			final var copy = ingredientManager.checkTypedIngredientFromApi(typedIngredient);
+			//? if <21.1
+			//final var copy = TypedIngredient.defensivelyCopyTypedIngredientFromApi(ingredientManager, typedIngredient);
 			collectedIngredients.add(copy != null ? copy : ErrorIngredient.TYPED_INSTANCE);
 		}
 		
+		invalidate();
 		return this;
 	}
 	

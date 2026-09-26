@@ -20,6 +20,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -39,6 +40,11 @@ public class TMRVStack<T> extends EmiStack {
 	public final T ingredient;
 	
 	public final Object key;
+	
+	@Nullable
+	private ResourceLocation id;
+	@Nullable
+	private String modName;
 	
 	private TMRVStack(IIngredientType<T> type, IIngredientHelper<T> helper, IIngredientRenderer<T> renderer, T ingredient) {
 		this.type = type;
@@ -110,7 +116,10 @@ public class TMRVStack<T> extends EmiStack {
 	
 	@Override
 	public ResourceLocation getId() {
-		return helper.getResourceLocation(ingredient);
+		ResourceLocation result = id;
+		if (result == null)
+			this.id = result = helper.getResourceLocation(ingredient);
+		return result;
 	}
 	
 	//? if <21.1
@@ -126,9 +135,14 @@ public class TMRVStack<T> extends EmiStack {
 		renderer.getTooltip(builder, ingredient, Minecraft.getInstance().options.advancedItemTooltips ? TooltipFlag.ADVANCED : TooltipFlag.NORMAL);
 		
 		final var result = new ArrayList<>(builder.tooltip);
-		if (EmiConfig.appendModId && getId() != null) {
-			final var modName = EmiUtil.getModName(getId().getNamespace());
-			result.add(ClientTooltipComponent.create(EmiPort.ordered(EmiPort.literal(modName, ChatFormatting.BLUE, ChatFormatting.ITALIC))));
+		if (EmiConfig.appendModId) {
+			final var id = getId();
+			if (id != null) {
+				var modName = this.modName;
+				if (modName == null)
+					this.modName = modName = EmiUtil.getModName(id.getNamespace());
+				result.add(ClientTooltipComponent.create(EmiPort.ordered(EmiPort.literal(modName, ChatFormatting.BLUE, ChatFormatting.ITALIC))));
+			}
 		}
 		
 		result.addAll(super.getTooltip());

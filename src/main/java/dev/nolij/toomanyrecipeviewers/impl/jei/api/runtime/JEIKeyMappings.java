@@ -6,16 +6,24 @@ import dev.emi.emi.input.EmiBind;
 import mezz.jei.api.runtime.IJeiKeyMapping;
 import mezz.jei.common.input.IInternalKeyMappings;
 import mezz.jei.common.input.keys.IJeiKeyMappingInternal;
+//? if >=21.1 {
+import mezz.jei.common.input.keys.IJeiKeyMappingWithExtraModifiers;
+//?}
 import net.minecraft.client.KeyMapping;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.NotNull;
+import org.lwjgl.glfw.GLFW;
 
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import static dev.nolij.toomanyrecipeviewers.TooManyRecipeViewersMod.LOGGER;
 
 public class JEIKeyMappings implements IInternalKeyMappings {
+	
+	private static final KeyMapping UNBOUND_KEY_MAPPING = new KeyMapping(
+		"key.toomanyrecipeviewers.unbound", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, "key.categories.misc");
 	
 	private record EMIDelegatedJEIKeyMapping(Supplier<EmiBind> delegateGetter) implements IJeiKeyMappingInternal {
 		
@@ -49,6 +57,13 @@ public class JEIKeyMappings implements IInternalKeyMappings {
 			return this;
 		}
 		
+		//? if >=21.1 {
+		@Override
+		public KeyMapping getKeyMapping() {
+			return UNBOUND_KEY_MAPPING;
+		}
+		//?}
+		
 	}
 	
 	private record MinecraftDelegatedJEIKeyMapping(KeyMapping delegate) implements IJeiKeyMappingInternal {
@@ -79,6 +94,13 @@ public class JEIKeyMappings implements IInternalKeyMappings {
 			return this;
 		}
 		
+		//? if >=21.1 {
+		@Override
+		public KeyMapping getKeyMapping() {
+			return delegate;
+		}
+		//?}
+		
 	}
 	
 	private static class DummyJEIKeyMapping implements IJeiKeyMappingInternal {
@@ -107,6 +129,13 @@ public class JEIKeyMappings implements IInternalKeyMappings {
 		public IJeiKeyMappingInternal register(Consumer<KeyMapping> consumer) {
 			return this;
 		}
+		
+		//? if >=21.1 {
+		@Override
+		public KeyMapping getKeyMapping() {
+			return UNBOUND_KEY_MAPPING;
+		}
+		//?}
 		
 	}
 	
@@ -150,6 +179,12 @@ public class JEIKeyMappings implements IInternalKeyMappings {
 		return back;
 	}
 	
+	//? if >=21.1
+	@Override
+	public IJeiKeyMapping getRecipeForward() {
+		return dummy;
+	}
+	
 	@Override
 	public IJeiKeyMapping getPreviousCategory() {
 		return dummy;
@@ -185,17 +220,35 @@ public class JEIKeyMappings implements IInternalKeyMappings {
 		return dummy;
 	}
 	
+	//? if >=21.1 {
 	@Override
+	public IJeiKeyMappingWithExtraModifiers getBookmark() {
+		return dummy;
+	}
+	//?} else {
+	/*@Override
 	public IJeiKeyMapping getBookmark() {
 		return dummy;
 	}
+	*///?}
 	
 	@Override
 	public IJeiKeyMapping getToggleBookmarkOverlay() {
 		return dummy;
 	}
 	
+	//? if >=21.1 {
 	@Override
+	public @NotNull IJeiKeyMappingWithExtraModifiers getShowRecipe() {
+		return viewRecipes;
+	}
+	
+	@Override
+	public @NotNull IJeiKeyMappingWithExtraModifiers getShowUses() {
+		return viewUses;
+	}
+	//?} else {
+	/*@Override
 	public @NotNull IJeiKeyMapping getShowRecipe() {
 		return viewRecipes;
 	}
@@ -204,6 +257,7 @@ public class JEIKeyMappings implements IInternalKeyMappings {
 	public @NotNull IJeiKeyMapping getShowUses() {
 		return viewUses;
 	}
+	*///?}
 	
 	@Override
 	public IJeiKeyMapping getTransferRecipeBookmark() {
@@ -285,10 +339,19 @@ public class JEIKeyMappings implements IInternalKeyMappings {
 		return dummy; // TODO
 	}
 	
+	//? if >=21.1 {
 	@Override
+	public List<KeyMapping> getConfigKeyMappings() {
+		return List.of();
+	}
+	//?}
+	
+	//? if <21.1 {
+	/*@Override
 	public IJeiKeyMappingInternal getShowBookmarkTooltipFeatures() {
 		return dummy; // TODO
 	}
+	*///?}
 	
 	@Override
 	public IJeiKeyMappingInternal getPauseRecipeCycling() {
