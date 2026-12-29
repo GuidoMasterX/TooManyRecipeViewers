@@ -9,7 +9,10 @@ import mezz.jei.api.gui.builder.IRecipeSlotBuilder;
 import mezz.jei.api.recipe.RecipeIngredientRole;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+
+import static dev.nolij.toomanyrecipeviewers.TooManyRecipeViewersMod.LOGGER;
 
 public class RecipeLayoutBuilder implements IRecipeLayoutBuilder {
 	
@@ -31,30 +34,27 @@ public class RecipeLayoutBuilder implements IRecipeLayoutBuilder {
 	}
 	
 	public ExtractedEMIRecipeData extractEMIRecipeData() {
-		final var inputSlots = slots.stream().filter(x -> x.role == RecipeIngredientRole.INPUT).toList();
-		final var inputs = new ArrayList<EmiIngredient>(inputSlots.size());
-		for (final var inputSlot : inputSlots) {
-			inputs.add(inputSlot.getEMIIngredient());
-		}
-		
-		final var outputSlots = slots.stream().filter(x -> x.role == RecipeIngredientRole.OUTPUT).toList();
-		final var outputs = new ArrayList<EmiStack>(outputSlots.size());
-		
+		final var inputs = new ArrayList<EmiIngredient>();
+		final var catalysts = new ArrayList<EmiIngredient>();
+		final var outputs = new ArrayList<EmiStack>();
 		var supportsRecipeTree = true;
-		for (final var outputSlot : outputSlots) {
-			final var stacks = outputSlot.getEMIStacks();
-			outputs.addAll(stacks);
-			if (supportsRecipeTree && stacks.size() > 1) {
-				supportsRecipeTree = false;
+		
+		for (final var slot : slots) {
+			switch (slot.role) {
+				case INPUT -> inputs.add(slot.getEMIIngredient());
+				case OUTPUT -> {
+					final var stacks = slot.getEMIStacks();
+					outputs.addAll(stacks);
+					if (supportsRecipeTree && stacks.size() > 1)
+						supportsRecipeTree = false;
+				}
+				case CATALYST -> catalysts.add(slot.getEMIIngredient());
 			}
 		}
 		
 		return new ExtractedEMIRecipeData(
 			inputs,
-			slots.stream()
-				.filter(x -> x.role == RecipeIngredientRole.CATALYST)
-				.map(RecipeSlotBuilder::getEMIIngredient)
-				.toList(),
+			List.copyOf(catalysts),
 			outputs,
 			shapeless,
 			supportsRecipeTree
@@ -100,7 +100,14 @@ public class RecipeLayoutBuilder implements IRecipeLayoutBuilder {
 	
 	@Override
 	public void createFocusLink(IIngredientAcceptor<?>... ingredientAcceptors) {
-		
+		LOGGER.debug("TMRV does not support focus links; ignoring createFocusLink for {} acceptors", ingredientAcceptors.length);
 	}
+	
+	//? if >=21.1 {
+	@Override
+	public void createFocusLink(Collection<? extends IIngredientAcceptor<?>> ingredientAcceptors) {
+		LOGGER.debug("TMRV does not support focus links; ignoring createFocusLink for {} acceptors", ingredientAcceptors.size());
+	}
+	//?}
 	
 }

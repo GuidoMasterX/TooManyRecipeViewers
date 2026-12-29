@@ -90,6 +90,10 @@ import mezz.jei.api.recipe.category.IRecipeCategory;
 import mezz.jei.api.recipe.category.extensions.IRecipeCategoryDecorator;
 import mezz.jei.api.recipe.category.extensions.vanilla.brewing.IBrewingCategoryExtension;
 import mezz.jei.api.recipe.category.extensions.vanilla.brewing.IExtendableBrewingRecipeCategory;
+//? if >=21.1 {
+import mezz.jei.api.recipe.category.extensions.vanilla.cooking.ICookingCategoryExtension;
+import mezz.jei.api.recipe.category.extensions.vanilla.cooking.IExtendableCookingRecipeCategory;
+//?}
 import mezz.jei.api.recipe.category.extensions.vanilla.crafting.ICraftingCategoryExtension;
 import mezz.jei.api.recipe.category.extensions.vanilla.smithing.IExtendableSmithingRecipeCategory;
 import mezz.jei.api.recipe.category.extensions.vanilla.smithing.ISmithingCategoryExtension;
@@ -125,7 +129,6 @@ import net.minecraft.world.item.crafting.SmithingRecipe;
 import net.minecraft.world.item.crafting.SmokingRecipe;
 import net.minecraft.world.item.crafting.StonecutterRecipe;
 import net.minecraft.world.level.ItemLike;
-import org.apache.logging.log4j.Level;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
@@ -134,6 +137,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -173,6 +177,10 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 	private final EmiRegistry registry;
 	private final List<IRecipeCategory<?>> jeiRecipeCategories = new ArrayList<>();
 	private final Map<ResourceLocation, EmiRecipeCategory> existingEMICategoryMap;
+	/** EMI category instances already in EMI's registry (some registered by EMI itself). */
+	private final Set<EmiRecipeCategory> knownEMICategories = Collections.synchronizedSet(Collections.newSetFromMap(new IdentityHashMap<>()));
+	/** JEI category ids skipped because EMI already has a category with that id; logged once in lock(). */
+	private final List<ResourceLocation> existingCategoryIDs = Collections.synchronizedList(new ArrayList<>());
 	
 	private final Set<EmiRecipeCategory> hiddenCategories = Collections.synchronizedSet(new ReferenceOpenHashSet<>());
 	private final Set<EmiRecipe> hiddenRecipes = Collections.synchronizedSet(new ReferenceOpenHashSet<>());
@@ -200,6 +208,8 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 		
 		this.existingEMICategoryMap = new Object2ReferenceOpenHashMap<>();
 		for (final var emiCategory : EmiRecipes.categories) {
+			knownEMICategories.add(emiCategory);
+			
 			final var id = emiCategory.getId();
 			if (existingEMICategoryMap.containsKey(id)) {
 				LOGGER.error("Multiple EMI categories are registered with ID `{}`!", id);
@@ -471,6 +481,11 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 	public <T> IIngredientSupplier getRecipeIngredients(IRecipeCategory<T> jeiCategory, T recipe) {
 		return IngredientSupplierHelper.getIngredientSupplier(recipe, jeiCategory, ingredientManager);
 	}
+	
+	@Override
+	public <T> IIngredientSupplier getRecipeIngredients(IRecipeCategory<T> jeiCategory, T recipe, Set<RecipeIngredientRole> roles) {
+		return IngredientSupplierHelper.getIngredientSupplier(recipe, jeiCategory, ingredientManager, roles);
+	}
 	//?}
 	
 	@Override
@@ -517,8 +532,7 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 			// registration itself is serialized. per-plugin output buffers would be the alternative.
 			synchronized (REGISTRATION_LOCK) {
 				registry.addRecipe(emiRecipe);
-				if (vanillaJEITypeEMICategoryMap.containsKey(jeiRecipeType) && 
-					!(emiRecipe instanceof ExtendedRecipe<?>)) {
+				if (vanillaJEITypeEMICategoryMap.containsKey(jeiRecipeType)) {
 					final var originalID = recipe.getOriginalID();
 					if (originalID != null) {
 						if (emiRecipe instanceof TMRVRecipe<?>)
@@ -580,11 +594,21 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 			}
 		}
 		
+		if (!includeHidden)
+			categoryStream = categoryStream.filter(x -> !hiddenCategories.contains(category(x.getRecipeType()).getEMICategory()));
+		
 		return categoryStream.sorted(ResourceLocationHolderComparator.create(x -> x.getRecipeType().getUid()));
 	}
 	
 	private <T> Stream<T> getRecipesStream(RecipeType<T> recipeType, IFocusGroup focuses, boolean includeHidden) {
-		return getRecipes(category(recipeType), focuses);
+		final var category = category(recipeType);
+		
+		// no focus means "every recipe of this type". TMRV's own map is used because EMI's recipe
+		// manager is empty during registration, which is when plugins usually ask.
+		if (focuses.isEmpty())
+			return category.getRecipes(includeHidden);
+		
+		return getRecipes(category, focuses, includeHidden);
 	}
 	
 	private <T> Stream<ITypedIngredient<?>> getRecipeCatalystStream(RecipeType<T> recipeType, boolean includeHidden) {
@@ -629,11 +653,16 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 				addRecipes((RecipeType) jeiCategory.getRecipeType(), recipes);
 			}
 			
-			LOGGER.log(
-				recipeCount > 0 ? Level.WARN : Level.ERROR, 
-				"Registered {} recipe(s) from Recipe Manager Plugin {}. Do not report issues if there are bugs with this feature; it is not supported!", 
-				recipeCount, plugin.getClass().getName()
-			);
+			if (recipeCount == 0) {
+				// focus-only plugins legitimately return nothing here; irons_spellbooks fills its
+				// list later in registerRecipes (dispatched after this), so this is not an error
+				LOGGER.debug("Recipe Manager Plugin {} registered no category-wide recipes", plugin.getClass().getName());
+			} else {
+				LOGGER.warn(
+					"Registered {} recipe(s) from Recipe Manager Plugin {}. Do not report issues if there are bugs with this feature; it is not supported!",
+					recipeCount, plugin.getClass().getName()
+				);
+			}
 		}
 	}
 	
@@ -673,13 +702,17 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 			final var jeiRecipeType = jeiCategory.getRecipeType();
 			final var uid = jeiRecipeType.getUid();
 			
-			jeiRecipeCategories.add(jeiCategory);
-			
-			if (!RecipeManager.vanillaJEITypeEMICategoryMap.containsKey(jeiRecipeType) &&
-				existingEMICategoryMap.containsKey(uid)) {
-				LOGGER.warn("JEI category with ID `{}` already exists in EMI!", uid);
-			} else {
-				registry.addCategory(emiCategory);
+			synchronized (REGISTRATION_LOCK) {
+				jeiRecipeCategories.add(jeiCategory);
+				
+				if (!RecipeManager.vanillaJEITypeEMICategoryMap.containsKey(jeiRecipeType) &&
+					existingEMICategoryMap.containsKey(uid)) {
+					existingCategoryIDs.add(uid);
+				}
+				
+				// vanilla EMI categories and mods' own EMI categories are already registered by EMI
+				if (emiCategory != null && knownEMICategories.add(emiCategory))
+					registry.addCategory(emiCategory);
 			}
 		}
 	}
@@ -795,18 +828,31 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 		IExtendableCraftingRecipeCategory,
 		//?} else
 		//IExtendableRecipeCategory<CraftingRecipe, ICraftingCategoryExtension>,
-		IExtendableSmithingRecipeCategory, IExtendableBrewingRecipeCategory {
-		private final Plugin plugin;
-		
-		private ExtendableRecipeCategoryWrapper(Plugin plugin) {
-			this.plugin = plugin;
+		IExtendableSmithingRecipeCategory, IExtendableBrewingRecipeCategory
+		//? if >=21.1 {
+		, IExtendableCookingRecipeCategory
+		//?}
+		{
+		private Plugin currentPlugin() {
+			final var threadContext = JEIPluginManager.threadContext.get();
+			if (threadContext == null)
+				throw new IllegalStateException("JEI category extensions can only be registered from a plugin callback");
+			
+			return threadContext.plugin();
 		}
 		
 		private void processExtension(Object extension) {
 			if (locked)
 				throw new IllegalStateException();
 			
-			modRecipeCategoryExtensions.put(extension, plugin);
+			modRecipeCategoryExtensions.put(extension, currentPlugin());
+		}
+		
+		private boolean processExtensionIfNew(Object extension) {
+			if (locked)
+				throw new IllegalStateException();
+			
+			return modRecipeCategoryExtensions.putIfAbsent(extension, currentPlugin()) == null;
 		}
 		
 		//? if >=21.1 {
@@ -923,42 +969,68 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 			
 			runtime.brewingExtensionHelper.addExtension(recipeClass, extension);
 		}
+		
+		//? if >=21.1 {
+		@Override
+		public <R> void addExtension(Class<? extends R> recipeClass, ICookingCategoryExtension<R> extension) {
+			// Cooking extensions shape the plugin's own JEI layout; TMRV converts vanilla cooking
+			// recipes straight to EMI recipes, so their slots, timings and isHandled cannot be honoured.
+			// The four cooking getters share this wrapper, so dedupe the notice.
+			if (processExtensionIfNew(extension))
+				LOGGER.warn("Cooking category extension {} registered by {} is not applied by TMRV", recipeClass.getName(), currentPlugin().id());
+		}
+		//?}
 	}
 	
-	private final Map<Plugin, ExtendableRecipeCategoryWrapper> pluginWrapperMap = new Reference2ReferenceOpenHashMap<>();
+	/** JEI hands one shared category instance to every plugin; plugins rely on that identity. */
+	private final ExtendableRecipeCategoryWrapper extendableCategoryWrapper = new ExtendableRecipeCategoryWrapper();
 	
 	//? if >=21.1 {
 	@Override
 	public IExtendableCraftingRecipeCategory getCraftingCategory() {
-		return (IExtendableCraftingRecipeCategory) getSmithingCategory();
+		return (IExtendableCraftingRecipeCategory) extendableCategoryWrapper;
 	}
 	//?} else {
 	/*@SuppressWarnings("unchecked")
 	@Override
 	public IExtendableRecipeCategory<CraftingRecipe, ICraftingCategoryExtension> getCraftingCategory() {
-		return (IExtendableRecipeCategory<CraftingRecipe, ICraftingCategoryExtension>) getSmithingCategory();
+		return (IExtendableRecipeCategory<CraftingRecipe, ICraftingCategoryExtension>) extendableCategoryWrapper;
 	}
 	*///?}
 	
 	@Override
 	public IExtendableSmithingRecipeCategory getSmithingCategory() {
-		final var threadContext = JEIPluginManager.threadContext.get();
-		if (threadContext == null)
-			throw new IllegalStateException();
-		
-		return pluginWrapperMap.computeIfAbsent(threadContext.plugin(), ExtendableRecipeCategoryWrapper::new);
+		return extendableCategoryWrapper;
 	}
 	
 	@Override
 	public IExtendableBrewingRecipeCategory getBrewingCategory() {
-		final var threadContext = JEIPluginManager.threadContext.get();
-		if (threadContext == null)
-			throw new IllegalStateException();
-		
-		return pluginWrapperMap.computeIfAbsent(threadContext.plugin(), ExtendableRecipeCategoryWrapper::new);
+		return extendableCategoryWrapper;
 	}
 	
-	private record ExtensionLookupResult<T>(T extension, Plugin plugin) {}
+	//? if >=21.1 {
+	@Override
+	public IExtendableCookingRecipeCategory getSmeltingCategory() {
+		return extendableCategoryWrapper;
+	}
+	
+	@Override
+	public IExtendableCookingRecipeCategory getBlastingCategory() {
+		return extendableCategoryWrapper;
+	}
+	
+	@Override
+	public IExtendableCookingRecipeCategory getSmokingCategory() {
+		return extendableCategoryWrapper;
+	}
+	
+	@Override
+	public IExtendableCookingRecipeCategory getCampfireCookingCategory() {
+		return extendableCategoryWrapper;
+	}
+	//?}
+	
+	record ExtensionLookupResult<T>(T extension, Plugin plugin) {}
 	
 	//? if >=21.1 {
 	private <R extends CraftingRecipe> ExtensionLookupResult<ICraftingCategoryExtension<? super R>> getCraftingCategoryExtension(RecipeHolder<R> recipe) {
@@ -1079,18 +1151,23 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 		return focusGroup.getAllFocuses().stream().flatMap(this::getRecipeTypes).distinct();
 	}
 	
-	private <T, V> Stream<T> getRecipes(Category<T> category, IFocus<V> focus) {
+	private <T, V> Stream<T> getRecipes(Category<T> category, IFocus<V> focus, boolean includeHidden) {
 		final var emiCategory = category.getEMICategory();
 		
-		return getRecipes(focus)
+		var stream = getRecipes(focus)
 			.stream()
-			.filter(x -> x.getCategory() == emiCategory)
+			.filter(x -> x.getCategory() == emiCategory);
+		
+		if (!includeHidden)
+			stream = stream.filter(x -> !hiddenRecipes.contains(x));
+		
+		return stream
 			.map(x -> category.recipe(x).getJEIRecipe())
 			.filter(Objects::nonNull);
 	}
 	
-	private <T> Stream<T> getRecipes(Category<T> category, IFocusGroup focusGroup) {
-		return focusGroup.getAllFocuses().stream().flatMap(x -> getRecipes(category, x)).distinct();
+	private <T> Stream<T> getRecipes(Category<T> category, IFocusGroup focusGroup, boolean includeHidden) {
+		return focusGroup.getAllFocuses().stream().flatMap(x -> getRecipes(category, x, includeHidden)).distinct();
 	}
 	
 	public Stream<RecipeType<?>> getAllRecipeTypes() {
@@ -1109,17 +1186,22 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 			(replacedRecipeIDs.contains(x.getId()) && !replacementRecipes.contains(x)) ||
 			hiddenRecipes.contains(x) ||
 			hiddenCategories.contains(x.getCategory()));
+		
+		if (!existingCategoryIDs.isEmpty())
+			LOGGER.debug("{} JEI categories already exist in EMI and were skipped: {}", existingCategoryIDs.size(), existingCategoryIDs);
 	}
 	
 	@Override
 	public void recipesBaked() throws IllegalStateException {
-		if (!locked)
-			throw new IllegalStateException();
+		if (!locked) {
+			// registration failed earlier; do not take the whole EMI reload down with it
+			LOGGER.error("Recipes were baked before TMRV finished registering, skipping post-bake cleanup");
+			return;
+		}
 		
 		replacedRecipeIDs.clear();
 		replacementRecipes.clear();
-		hiddenRecipes.clear();
-		hiddenCategories.clear();
+		// hiddenRecipes / hiddenCategories stay: the lookups read them after the bake too
 	}
 	//endregion
 	
@@ -1133,7 +1215,7 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 			Collections.synchronizedMap(new Reference2ReferenceOpenHashMap<>());
 	//?}
 	
-	public <T> Category<T> category(
+	public synchronized <T> Category<T> category(
 		@Nullable IRecipeCategory<T> jeiCategory,
 		@Nullable RecipeType<T> jeiRecipeType,
 		@Nullable EmiRecipeCategory emiCategory
@@ -1203,8 +1285,10 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 		
 		public synchronized @Nullable IRecipeCategory<T> getJEICategory() {
 			if (jeiCategory == null) {
-				if (jeiRecipeType != null || emiCategory == null)
-					throw new IllegalStateException();
+				if (jeiRecipeType != null)
+					throw new IllegalStateException("No JEI category registered for recipe type " + jeiRecipeType.getUid());
+				if (emiCategory == null)
+					throw new IllegalStateException("Category has no JEI category, recipe type or EMI category");
 				
 				return null;
 			}
@@ -1248,6 +1332,19 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 		}
 		
 		//region Recipe
+		/**
+		 * Every JEI recipe registered for this category, from TMRV's own map. EMI's recipe manager
+		 * is empty until the bake, which happens after plugins are registered.
+		 */
+		public synchronized Stream<T> getRecipes(boolean includeHidden) {
+			return jeiRecipeMap.entrySet().stream()
+				.filter(entry -> entry.getKey() != null && entry.getValue().emiRecipe != null)
+				.filter(entry -> includeHidden || !hiddenRecipes.contains(entry.getValue().emiRecipe))
+				.map(Map.Entry::getKey)
+				.toList()
+				.stream();
+		}
+		
 		private final Map<T, Recipe> jeiRecipeMap = Collections.synchronizedMap(new Reference2ReferenceOpenHashMap<>());
 		private final Map<EmiRecipe, Recipe> emiRecipeMap = Collections.synchronizedMap(new Reference2ReferenceOpenHashMap<>());
 		
@@ -1284,12 +1381,37 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 			return recipe((T) recipe, null);
 		}
 		
-		public class Recipe {
+		public class Recipe extends RecipeConversions<T> {
+			
+			@Override
+			protected T jeiRecipe() {
+				return jeiRecipe;
+			}
+			
+			@Override
+			protected ResourceLocation recipeId() {
+				return getID();
+			}
+			
+			@Override
+			protected IngredientManager ingredientManager() {
+				return ingredientManager;
+			}
+			
+			@Override
+			protected TooManyRecipeViewers runtime() {
+				return runtime;
+			}
+			
+			@Override
+			protected <R extends IJeiBrewingRecipe> RecipeManager.ExtensionLookupResult<IBrewingCategoryExtension<? super R>> brewingExtension(R recipe) {
+				return getBrewingCategoryExtension(recipe);
+			}
 			
 			private Recipe() {}
 			
 			private @Nullable T jeiRecipe;
-			private @Nullable EmiRecipe emiRecipe;
+			private volatile @Nullable EmiRecipe emiRecipe;
 			
 			private @Nullable ResourceLocation id = null;
 			private @Nullable Plugin plugin = null;
@@ -1332,11 +1454,20 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 				return new ExtractedRecipeData(data.inputs(), data.outputs(), data.shapeless());
 			}
 			
+			private @Nullable ResourceLocation originalId;
+			private boolean originalIdResolved;
+			
 			public synchronized @Nullable ResourceLocation getOriginalID() {
-				if (jeiRecipe != null && getJEICategory() != null)
-					return getJEICategory().getRegistryName(jeiRecipe);
+				if (!originalIdResolved) {
+					if (jeiRecipe != null) {
+						final var jeiCategory = getJEICategory();
+						if (jeiCategory != null)
+							originalId = jeiCategory.getRegistryName(jeiRecipe);
+					}
+					originalIdResolved = true;
+				}
 				
-				return null;
+				return originalId;
 			}
 			
 			public synchronized @Nullable ResourceLocation getID() {
@@ -1424,38 +1555,6 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 			}
 			
 			//region Recipe Converters
-			@SuppressWarnings("DataFlowIssue")
-			private @NotNull EmiInfoRecipe convertEMIInfoRecipe() {
-				final var jeiRecipe = (IJeiIngredientInfoRecipe) this.jeiRecipe;
-				
-				final var emiIngredients = jeiRecipe
-					.getIngredients()
-					.stream()
-					.map(ingredientManager::getEMIStack)
-					.map(EmiIngredient.class::cast)
-					.toList();
-				
-				final var lines = jeiRecipe
-					.getDescription()
-					.stream()
-					.map(formattedText -> {
-						if (formattedText instanceof Component component)
-							return component;
-						
-						var result = Component.literal("");
-						
-						formattedText.visit((style, string) -> {
-							result.append(Component.literal(string).withStyle(style));
-							
-							return Optional.empty();
-						}, Style.EMPTY);
-						
-						return result;
-					})
-					.toList();
-				
-				return new EmiInfoRecipe(emiIngredients, lines, null);
-			}
 			
 			@SuppressWarnings("DataFlowIssue")
 			private @NotNull EmiRecipe convertEMICraftingRecipe() {
@@ -1516,7 +1615,7 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 						
 						@Override
 						public SlotWidget getInputWidget(int slot, int x, int y) {
-							return new SlotWidget(slot <= emiInputs.size() ? emiInputs.get(slot) : EmiStack.EMPTY, x, y);
+							return new SlotWidget(slot < emiInputs.size() ? emiInputs.get(slot) : EmiStack.EMPTY, x, y);
 						}
 						
 						@Override
@@ -1532,88 +1631,6 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 				}
 			}
 			
-			private static class EMICookingRecipeWithCustomID extends EmiCookingRecipe {
-				
-				private final ResourceLocation id;
-				
-				public EMICookingRecipeWithCustomID(AbstractCookingRecipe recipe, EmiRecipeCategory category, int fuelMultiplier, boolean infiniBurn, ResourceLocation id) {
-					super(recipe, category, fuelMultiplier, infiniBurn);
-					this.id = id;
-				}
-				
-				@Override
-				public ResourceLocation getId() {
-					return id;
-				}
-				
-			}
-			
-			//? if >=21.1
-			@SuppressWarnings("DataFlowIssue")
-			private @NotNull EmiCookingRecipe convertEMISmeltingRecipe() {
-				//? if >=21.1 {
-				@SuppressWarnings("unchecked")
-				final var recipe = ((RecipeHolder<SmeltingRecipe>) this.jeiRecipe).value();
-				//?} else
-				//final var recipe = (SmeltingRecipe) this.jeiRecipe;
-				
-				return new EMICookingRecipeWithCustomID(recipe, VanillaEmiRecipeCategories.SMELTING, 1, false, getID());
-			}
-			
-			//? if >=21.1
-			@SuppressWarnings("DataFlowIssue")
-			private @NotNull EmiCookingRecipe convertEMIBlastingRecipe() {
-				//? if >=21.1 {
-				@SuppressWarnings("unchecked")
-				final var recipe = ((RecipeHolder<BlastingRecipe>) this.jeiRecipe).value();
-				//?} else
-				//final var recipe = (BlastingRecipe) this.jeiRecipe;
-				
-				return new EMICookingRecipeWithCustomID(recipe, VanillaEmiRecipeCategories.BLASTING, 2, false, getID());
-			}
-			
-			//? if >=21.1
-			@SuppressWarnings("DataFlowIssue")
-			private @NotNull EmiCookingRecipe convertEMISmokingRecipe() {
-				//? if >=21.1 {
-				@SuppressWarnings("unchecked")
-				final var recipe = ((RecipeHolder<SmokingRecipe>) this.jeiRecipe).value();
-				//?} else
-				//final var recipe = (SmokingRecipe) this.jeiRecipe;
-				
-				return new EMICookingRecipeWithCustomID(recipe, VanillaEmiRecipeCategories.SMOKING, 2, false, getID());
-			}
-			
-			//? if >=21.1
-			@SuppressWarnings("DataFlowIssue")
-			private @NotNull EmiCookingRecipe convertEMICampfireRecipe() {
-				//? if >=21.1 {
-				@SuppressWarnings("unchecked")
-				final var recipe = ((RecipeHolder<CampfireCookingRecipe>) this.jeiRecipe).value();
-				//?} else
-				//final var recipe = (CampfireCookingRecipe) this.jeiRecipe;
-				
-				return new EMICookingRecipeWithCustomID(recipe, VanillaEmiRecipeCategories.CAMPFIRE_COOKING, 1, true, getID());
-			}
-			
-			//? if >=21.1
-			@SuppressWarnings("DataFlowIssue")
-			private @NotNull EmiStonecuttingRecipe convertEMIStonecuttingRecipe() {
-				//? if >=21.1 {
-				@SuppressWarnings("unchecked")
-				final var recipe = ((RecipeHolder<StonecutterRecipe>) this.jeiRecipe).value();
-				//?} else
-				//final var recipe = (StonecutterRecipe) this.jeiRecipe;
-				
-				return new EmiStonecuttingRecipe(recipe) {
-					@Override
-					public ResourceLocation getId() {
-						return getID();
-					}
-				};
-			}
-			
-			//? if >=21.1
 			@SuppressWarnings("DataFlowIssue")
 			private @NotNull EmiRecipe convertEMISmithingRecipe() {
 				//? if >=21.1 {
@@ -1638,93 +1655,6 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 				
 				return new EmiSmithingRecipe(emiInputs.get(0), emiInputs.get(1), emiInputs.get(2), emiOutputs.getFirst(), getID());
 			}
-			
-			@SuppressWarnings("DataFlowIssue")
-			private @NotNull EmiRecipe convertEMIAnvilRecipe() {
-				final var jeiRecipe = (IJeiAnvilRecipe) this.jeiRecipe;
-				
-				final var id = getID();
-				final var leftInputs = jeiRecipe.getLeftInputs().stream().map(ingredientManager::getEMIStack).toList();
-				final var rightInputs = jeiRecipe.getRightInputs().stream().map(ingredientManager::getEMIStack).toList();
-				final var outputs = jeiRecipe.getOutputs().stream().map(ingredientManager::getEMIStack).toList();
-				return new EmiRecipe() {
-					@Override
-					public EmiRecipeCategory getCategory() {
-						return VanillaEmiRecipeCategories.ANVIL_REPAIRING;
-					}
-					
-					@Override
-					public @Nullable ResourceLocation getId() {
-						return id;
-					}
-					
-					@Override
-					public List<EmiIngredient> getInputs() {
-						return Stream.concat(leftInputs.stream().map(EmiIngredient.class::cast), rightInputs.stream()).toList();
-					}
-					
-					@Override
-					public List<EmiStack> getOutputs() {
-						return outputs;
-					}
-					
-					@Override
-					public boolean supportsRecipeTree() {
-						return false;
-					}
-					
-					@Override
-					public int getDisplayWidth() {
-						return 125;
-					}
-					
-					@Override
-					public int getDisplayHeight() {
-						return 18;
-					}
-					
-					@Override
-					public void addWidgets(WidgetHolder widgets) {
-						widgets.addTexture(EmiTexture.PLUS, 27, 3);
-						widgets.addTexture(EmiTexture.EMPTY_ARROW, 75, 1);
-						widgets.addSlot(EmiIngredient.of(leftInputs), 0, 0);
-						widgets.addSlot(EmiIngredient.of(rightInputs), 49, 0);
-						widgets.addSlot(EmiIngredient.of(outputs), 107, 0).recipeContext(this);
-					}
-				};
-			}
-			
-			@SuppressWarnings("DataFlowIssue")
-			private @NotNull EmiBrewingRecipe convertEMIBrewingRecipe() {
-				final var jeiRecipe = (IJeiBrewingRecipe) this.jeiRecipe;
-				
-				final var extension = getBrewingCategoryExtension(jeiRecipe);
-				if (extension != null) {
-					LOGGER.error("Plugin ID `{}` uses brewing extensions, which are currently not supported. Please report an issue with this plugin ID.", extension.plugin().toString());
-//					return new ExtendedBrewingRecipe(runtime, jeiRecipe, extension.extension(), getID());
-				}
-				
-				return new EmiBrewingRecipe(
-					ingredientManager.getEMIStack(jeiRecipe.getPotionInputs().getFirst()),
-					ingredientManager.getEMIIngredient(jeiRecipe.getIngredients().stream()),
-					ingredientManager.getEMIStack(jeiRecipe.getPotionOutput()),
-					getID());
-			}
-			
-			@SuppressWarnings("DataFlowIssue")
-			private @NotNull EmiFuelRecipe convertEMIFuelRecipe() {
-				final var jeiRecipe = (IJeiFuelingRecipe) this.jeiRecipe;
-				
-				return new EmiFuelRecipe(ingredientManager.getEMIIngredient(jeiRecipe.getInputs().stream()), jeiRecipe.getBurnTime(), getID());
-			}
-			
-			@SuppressWarnings("DataFlowIssue")
-			private @NotNull EmiCompostingRecipe convertEMICompostingRecipe() {
-				final var jeiRecipe = (IJeiCompostingRecipe) this.jeiRecipe;
-				
-				return new EmiCompostingRecipe(ingredientManager.getEMIIngredient(jeiRecipe.getInputs().stream()), jeiRecipe.getChance(), getID());
-			}
-			//endregion
 			
 		}
 		//endregion

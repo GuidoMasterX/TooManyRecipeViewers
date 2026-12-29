@@ -12,6 +12,7 @@ import dev.emi.emi.api.stack.EmiIngredient;
 import dev.emi.emi.api.stack.EmiStack;
 import dev.emi.emi.api.stack.serializer.EmiIngredientSerializer;
 import dev.nolij.toomanyrecipeviewers.TooManyRecipeViewers;
+import dev.nolij.toomanyrecipeviewers.impl.ingredient.ErrorEmiStack;
 import net.minecraft.util.GsonHelper;
 
 import static dev.nolij.toomanyrecipeviewers.TooManyRecipeViewersMod.LOGGER;
@@ -45,19 +46,37 @@ public class TMRVStackSerializer implements EmiIngredientSerializer<TMRVStack> {
 		final var object = element.getAsJsonObject();
 		final var typeUID = GsonHelper.getAsString(object, TYPE_UID);
 		final var type = runtime.ingredientManager.getIngredientType(typeUID);
+		if (type == null) {
+			LOGGER.error("Skipping bookmark for unknown ingredient type {}", typeUID);
+			return EmiStack.EMPTY;
+		}
+		
 		final var info = runtime.ingredientManager.getIngredientInfo(type);
+		if (info == null) {
+			LOGGER.error("Skipping bookmark for unregistered ingredient type {}", typeUID);
+			return EmiStack.EMPTY;
+		}
 
 		//? if >=21.1 {
-		final var data = GsonHelper.getNonNull(object, DATA);
 		final var codec = info.getIngredientCodec();
+		if (codec == null) {
+			LOGGER.error("Skipping bookmark for type {} because it has no codec", typeUID);
+			return EmiStack.EMPTY;
+		}
+		
+		final var data = GsonHelper.getNonNull(object, DATA);
 		final var decode = codec.parse(JsonOps.INSTANCE, data);
-		final var ingredient = decode.resultOrPartial(LOGGER::error).orElseThrow();
+		final var ingredient = decode.resultOrPartial(LOGGER::error).orElse(null);
+		if (ingredient == null)
+			return EmiStack.EMPTY;
 		//?} else {
 		/*final var uid = GsonHelper.getAsString(object, UID);
 		final var ingredient = runtime.ingredientManager.getIngredientByUid(type, uid).orElseThrow();
 		*///?}
 
 		final var stack = runtime.ingredientManager.getEMIStack(type, ingredient);
+		if (stack instanceof ErrorEmiStack)
+			return EmiStack.EMPTY;
 		
 		stack.setAmount(GsonHelper.getAsLong(object, AMOUNT, 1L));
 		stack.setChance(GsonHelper.getAsFloat(object, CHANCE, 1F));
@@ -81,8 +100,16 @@ public class TMRVStackSerializer implements EmiIngredientSerializer<TMRVStack> {
 
 		//? if >=21.1 {
 		final var codec = runtime.ingredientManager.getIngredientCodec(stack.type);
+		if (codec == null) {
+			LOGGER.error("Skipping bookmark for type {} because it has no codec", stack.type.getUid());
+			return result;
+		}
+		
 		final DataResult<JsonElement> encode = codec.encodeStart(JsonOps.INSTANCE, stack.ingredient);
-		result.add(DATA, encode.resultOrPartial(LOGGER::error).orElseThrow());
+		final var encoded = encode.resultOrPartial(LOGGER::error).orElse(null);
+		if (encoded == null)
+			return result;
+		result.add(DATA, encoded);
 		//?} else {
 		/*final var helper = runtime.ingredientManager.getIngredientHelper(stack.type);
 		result.addProperty(UID, helper.getUniqueId(stack.ingredient, UidContext.Ingredient));

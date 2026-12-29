@@ -172,10 +172,11 @@ public final class SafeIngredientUtil {
 		}
 	}
 	
-	// ponytail: TMRV never installs JEI's client configs (MezzConfig is deliberately not vendored),
-	// so this is always false, matching JEI's own default: broken ingredients throw instead of being hidden.
+	// TMRV never installs JEI's client configs (MezzConfig is deliberately not vendored), so this
+	// matches JEI's default: an ingredient renderer that throws draws ERR and logs instead of
+	// taking the game down.
 	private static boolean shouldCatchRenderErrors() {
-		return false;
+		return true;
 	}
 	
 	private static void renderError(GuiGraphics guiGraphics) {

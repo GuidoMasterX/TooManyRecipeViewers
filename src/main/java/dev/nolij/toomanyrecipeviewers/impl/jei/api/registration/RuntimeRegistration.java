@@ -12,7 +12,9 @@ import mezz.jei.api.registration.IRuntimeRegistration;
 import mezz.jei.api.runtime.IBookmarkOverlay;
 //? if >=21.1 {
 import dev.nolij.toomanyrecipeviewers.impl.jei.api.runtime.TMRVBookmarkManager;
+import dev.nolij.toomanyrecipeviewers.impl.jei.api.runtime.TMRVGuiRuntime;
 import mezz.jei.api.runtime.IBookmarkManager;
+import mezz.jei.api.runtime.IJeiGuiRuntime;
 //?}
 import mezz.jei.api.runtime.IEditModeConfig;
 import mezz.jei.api.runtime.IIngredientFilter;
@@ -20,9 +22,15 @@ import mezz.jei.api.runtime.IIngredientListOverlay;
 import mezz.jei.api.runtime.IIngredientManager;
 import mezz.jei.api.runtime.IRecipesGui;
 import mezz.jei.api.runtime.IScreenHelper;
+import mezz.jei.api.search.ISearchStorage;
+import mezz.jei.api.search.ISearchStorageBuilder;
 import mezz.jei.api.search.ISearchStorageBuilderFactory;
 import mezz.jei.api.search.ISearchStorageFactory;
 import org.jetbrains.annotations.NotNull;
+
+import java.util.Collection;
+import java.util.List;
+import java.util.function.Consumer;
 
 import static dev.nolij.toomanyrecipeviewers.TooManyRecipeViewersMod.LOGGER;
 
@@ -52,6 +60,7 @@ public class RuntimeRegistration implements IRuntimeRegistration {
 	private final IBookmarkOverlay bookmarkOverlay = new JemiBookmarkOverlay();
 	//? if >=21.1 {
 	private volatile IBookmarkManager bookmarkManager;
+	private final IJeiGuiRuntime guiRuntime = new TMRVGuiRuntime(this);
 	//?}
 	private final IRecipesGui recipesGui = new JemiRecipesGui();
 	private final IIngredientFilter ingredientFilter = new JemiIngredientFilter();
@@ -70,6 +79,11 @@ public class RuntimeRegistration implements IRuntimeRegistration {
 	@Override
 	public void setBookmarkManager(@NotNull IBookmarkManager bookmarkManager) {
 		this.bookmarkManager = bookmarkManager;
+	}
+	
+	@Override
+	public void setGuiRuntime(@NotNull IJeiGuiRuntime guiRuntime) {
+		LOGGER.debug("Ignoring plugin-supplied IJeiGuiRuntime; TMRV keeps its own overlay implementations");
 	}
 	//?}
 	
@@ -117,13 +131,59 @@ public class RuntimeRegistration implements IRuntimeRegistration {
 	@SuppressWarnings("removal")
 	@Override
 	public ISearchStorageFactory getSearchStorageFactory() {
-		throw new UnsupportedOperationException(); // TODO
+		// TMRV searches through EMI; a plugin-supplied storage is never consulted, so hand back a
+		// no-op instead of throwing and cutting the plugin's registerRuntime short.
+		return NOOP_SEARCH_STORAGE_FACTORY;
 	}
 	
 	@Override
 	public ISearchStorageBuilderFactory getSearchStorageBuilderFactory() {
-		throw new UnsupportedOperationException(); // TODO
+		return NOOP_SEARCH_BUILDER_FACTORY;
 	}
+	
+	private static <T> ISearchStorage<T> noopSearchStorage() {
+		return new ISearchStorage<>() {
+			@Override
+			public void getSearchResults(String searchString, Consumer<Collection<T>> resultsConsumer) {
+				resultsConsumer.accept(List.of());
+			}
+			
+			@Override
+			public void getAllElements(Consumer<Collection<T>> resultsConsumer) {
+				resultsConsumer.accept(List.of());
+			}
+			
+			@Override
+			public void put(String searchString, T element) {}
+			
+			@Override
+			public String statistics() {
+				return "TMRV no-op search storage";
+			}
+		};
+	}
+	
+	private static final ISearchStorageFactory NOOP_SEARCH_STORAGE_FACTORY = new ISearchStorageFactory() {
+		@Override
+		public <T> ISearchStorage<T> createSearchStorage() {
+			return noopSearchStorage();
+		}
+	};
+	
+	private static final ISearchStorageBuilderFactory NOOP_SEARCH_BUILDER_FACTORY = new ISearchStorageBuilderFactory() {
+		@Override
+		public <T> ISearchStorageBuilder<T> create() {
+			return new ISearchStorageBuilder<>() {
+				@Override
+				public void put(String searchString, T element) {}
+				
+				@Override
+				public ISearchStorage<T> build() {
+					return noopSearchStorage();
+				}
+			};
+		}
+	};
 	
 	public IIngredientListOverlay getIngredientListOverlay() {
 		return ingredientListOverlay;
@@ -136,6 +196,10 @@ public class RuntimeRegistration implements IRuntimeRegistration {
 	//? if >=21.1 {
 	public IBookmarkManager getBookmarkManager() {
 		return bookmarkManager;
+	}
+	
+	public IJeiGuiRuntime getGuiRuntime() {
+		return guiRuntime;
 	}
 	//?}
 	

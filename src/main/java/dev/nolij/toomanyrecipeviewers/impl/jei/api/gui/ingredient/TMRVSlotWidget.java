@@ -6,9 +6,9 @@ import dev.emi.emi.api.widget.Bounds;
 import dev.emi.emi.api.widget.SlotWidget;
 import dev.emi.emi.runtime.EmiDrawContext;
 import dev.emi.emi.screen.EmiScreenManager;
+import dev.nolij.toomanyrecipeviewers.impl.jei.api.gui.builder.TMRVIngredientCollector;
 import dev.nolij.toomanyrecipeviewers.impl.jei.api.gui.builder.TMRVTooltipBuilder;
 import dev.nolij.toomanyrecipeviewers.impl.jei.api.gui.drawable.OffsetDrawable;
-import dev.nolij.toomanyrecipeviewers.impl.jei.api.gui.builder.TMRVIngredientCollector;
 import dev.nolij.toomanyrecipeviewers.impl.jei.api.runtime.IngredientManager;
 import dev.nolij.toomanyrecipeviewers.impl.ingredient.ErrorEmiStack;
 import mezz.jei.api.gui.builder.IIngredientConsumer;
@@ -26,7 +26,6 @@ import net.minecraft.tags.TagKey;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -71,77 +70,53 @@ public class TMRVSlotWidget extends SlotWidget implements ITMRVRecipeSlotDrawabl
 		list.addAll(builder.getClientTooltipComponents());
 	}
 	
-	private final IngredientManager ingredientManager;
-	private final RecipeIngredientRole role;
-	private ImmutableRect2i rect;
+	private final TMRVSlotState state;
 	private final Map<IIngredientType<?>, IIngredientRenderer<?>> rendererOverrides;
-	private boolean visible = true;
-	
-	private final TMRVIngredientCollector ingredientCollector;
-	private @Nullable TMRVIngredientCollector overrideIngredientCollector = null;
-	
-	private @Nullable String name = null;
-	
-	private @Nullable OffsetDrawable background = null;
-	private @Nullable OffsetDrawable overlay = null;
-	
-	private final List<IRecipeSlotRichTooltipCallback> tooltipCallbacks = new ArrayList<>();
-	
-	@Nullable
-	private Bounds cachedBounds = null;
-	private boolean cachedBoundsOutput = false;
 	
 	public TMRVSlotWidget(IngredientManager ingredientManager, RecipeIngredientRole role, ImmutableRect2i rect, Map<IIngredientType<?>, IIngredientRenderer<?>> rendererOverrides) {
 		super(ErrorEmiStack.INSTANCE, rect.x(), rect.y());
-		this.ingredientManager = ingredientManager;
-		this.role = role;
-		this.rect = rect;
+		this.state = new TMRVSlotState(ingredientManager, role, rect);
 		this.rendererOverrides = rendererOverrides;
-		this.ingredientCollector = new TMRVIngredientCollector(ingredientManager);
 	}
 	
 	public TMRVSlotWidget(IngredientManager ingredientManager, RecipeIngredientRole role, ImmutableRect2i rect) {
 		this(ingredientManager, role, rect, Map.of());
 	}
 	
-	private TMRVIngredientCollector getActiveIngredientCollector() {
-		return overrideIngredientCollector == null ? ingredientCollector : overrideIngredientCollector;
-	}
-	
 	@Override
 	public TMRVIngredientCollector getIngredientCollector() {
-		return ingredientCollector;
+		return state.collector();
 	}
 	
 	@Override
 	public void setName(@Nullable String name) {
-		this.name = name;
+		state.setName(name);
 	}
 	
 	@Override
 	public void setBackground(@Nullable OffsetDrawable background) {
-		this.background = background;
+		state.setBackground(background);
 	}
 	
 	@Override
 	public void setOverlay(@Nullable OffsetDrawable overlay) {
-		this.overlay = overlay;
+		state.setOverlay(overlay);
 	}
 	
 	@Override
 	public void addTooltipCallbacks(List<IRecipeSlotRichTooltipCallback> tooltipCallbacks) {
-		this.tooltipCallbacks.addAll(tooltipCallbacks);
+		state.addTooltipCallbacks(tooltipCallbacks);
 	}
 	
 	@Override
 	public void setVisible(boolean visible) {
-		this.visible = visible;
+		state.setVisible(visible);
 	}
 	
 	//region SlotWidget
 	@Override
 	public void render(GuiGraphics draw, int mouseX, int mouseY, float delta) {
-		if (!visible)
+		if (!state.visible())
 			return;
 		
 		super.render(draw, mouseX, mouseY, delta);
@@ -149,40 +124,33 @@ public class TMRVSlotWidget extends SlotWidget implements ITMRVRecipeSlotDrawabl
 	
 	@Override
 	public Bounds getBounds() {
-		if (!visible)
-			return Bounds.EMPTY;
-		
-		if (cachedBounds == null || cachedBoundsOutput != this.output) {
-			final var rect = this.rect.expandBy(this.output ? 6 : 1);
-			this.cachedBoundsOutput = this.output;
-			this.cachedBounds = new Bounds(rect.x(), rect.y(), rect.width(), rect.height());
-		}
-		
-		return cachedBounds;
+		return state.bounds(this.output);
 	}
 	
 	@Override
 	public void drawBackground(GuiGraphics draw, int mouseX, int mouseY, float delta) {
-		drawJEIBackground(background, draw, rect.x(), rect.y());
+		final var rect = state.rect();
+		drawJEIBackground(state.background(), draw, rect.x(), rect.y());
 		
 		super.drawBackground(draw, mouseX, mouseY, delta);
 	}
 	
 	@Override
 	public void drawOverlay(GuiGraphics draw, int mouseX, int mouseY, float delta) {
-		drawJEIOverlay(overlay, draw, rect.x(), rect.y());
+		final var rect = state.rect();
+		drawJEIOverlay(state.overlay(), draw, rect.x(), rect.y());
 		
 		super.drawOverlay(draw, mouseX, mouseY, delta);
 	}
 	
 	@Override
 	public EmiIngredient getStack() {
-		return getActiveIngredientCollector().getEMIIngredient(rendererOverrides);
+		return state.activeCollector().getEMIIngredient(rendererOverrides);
 	}
 	
 	@Override
 	protected void addSlotTooltip(List<ClientTooltipComponent> list) {
-		applyTooltipCallbacks(list, tooltipCallbacks, this);
+		applyTooltipCallbacks(list, state.tooltipCallbacks(), this);
 		
 		super.addSlotTooltip(list);
 	}
@@ -196,42 +164,38 @@ public class TMRVSlotWidget extends SlotWidget implements ITMRVRecipeSlotDrawabl
 	
 	@Override
 	public IIngredientConsumer createDisplayOverrides() {
-		if (overrideIngredientCollector == null)
-			overrideIngredientCollector = new TMRVIngredientCollector(ingredientManager);
-		
-		return overrideIngredientCollector;
+		return state.createDisplayOverrides();
 	}
 	
 	@Override
 	public void clearDisplayOverrides() {
-		overrideIngredientCollector = null;
+		state.clearDisplayOverrides();
 	}
 	
 	@SuppressWarnings("removal")
 	@Override
 	public Rect2i getRect() {
-		return rect.toMutable();
+		return state.rect().toMutable();
 	}
 	
 	@Override
 	public void setPosition(int x, int y) {
-		this.rect = new ImmutableRect2i(x, y, rect.width(), rect.height());
-		this.cachedBounds = null;
+		state.setPosition(x, y);
 	}
 	
 	@Override
 	public Stream<ITypedIngredient<?>> getAllIngredients() {
-		return getActiveIngredientCollector().stream();
+		return state.activeCollector().stream();
 	}
 	
 	@Override
 	public @Unmodifiable List<@Nullable ITypedIngredient<?>> getAllIngredientsList() {
-		return getActiveIngredientCollector().getCollectedIngredients();
+		return state.activeCollector().getCollectedIngredients();
 	}
 	
 	@Override
 	public Optional<ITypedIngredient<?>> getDisplayedIngredient() {
-		final var ingredients = getActiveIngredientCollector().getCollectedIngredients();
+		final var ingredients = state.activeCollector().getCollectedIngredients();
 		if (ingredients.isEmpty())
 			return Optional.empty();
 		
@@ -240,24 +204,24 @@ public class TMRVSlotWidget extends SlotWidget implements ITMRVRecipeSlotDrawabl
 	
 	@Override
 	public RecipeIngredientRole getRole() {
-		return this.role;
+		return state.role;
 	}
 	
 	@Override
 	public boolean isEmpty() {
-		return getActiveIngredientCollector().isEmpty();
+		return state.activeCollector().isEmpty();
 	}
 	
 	@Override
 	public Optional<String> getSlotName() {
-		return Optional.ofNullable(name);
+		return state.slotName();
 	}
 	
 	//? if >=21.1
 	@Override
 	public Optional<TagKey<?>> getTagKey() {
 		//? if >=21.1
-		return TMRVTagKeys.getTagKeyEquivalent(ingredientManager, getActiveIngredientCollector().getCollectedIngredients());
+		return TMRVTagKeys.getTagKeyEquivalent(state.ingredientManager, state.activeCollector().getCollectedIngredients());
 		//? if <21.1
 		//return Optional.empty();
 	}

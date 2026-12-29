@@ -34,6 +34,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import static dev.nolij.toomanyrecipeviewers.TooManyRecipeViewers.fluidHelper;
+import static dev.nolij.toomanyrecipeviewers.TooManyRecipeViewersMod.LOGGER;
 
 @SuppressWarnings("NonExtendableApiUsage")
 public class RecipeSlotBuilder implements IRecipeSlotBuilder {
@@ -208,6 +209,14 @@ public class RecipeSlotBuilder implements IRecipeSlotBuilder {
 	public IRecipeSlotBuilder setPosition(int x, int y, int width, int height, HorizontalAlignment horizontalAlignment, VerticalAlignment verticalAlignment) {
 		return setPosition(x + horizontalAlignment.getXPos(width, getWidth()), y + verticalAlignment.getYPos(height, getHeight()));
 	}
+	
+	//? if >=21.1 {
+	@Override
+	public IRecipeSlotBuilder setHoverPadding(int left, int top, int right, int bottom) {
+		LOGGER.debug("TMRV does not support slot hover padding; ignoring setHoverPadding({}, {}, {}, {})", left, top, right, bottom);
+		return this;
+	}
+	//?}
 	
 	@Override
 	public int getWidth() {

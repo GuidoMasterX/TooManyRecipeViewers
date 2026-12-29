@@ -13,32 +13,24 @@ public interface ITMRVRecipeSlotDrawable extends IRecipeSlotDrawable {
 	
 	@SuppressWarnings("removal")
 	@Override
-	default void draw(GuiGraphics guiGraphics) {
-		throw new UnsupportedOperationException();
-	}
+	default void draw(GuiGraphics guiGraphics) {}
 	
 	@SuppressWarnings("removal")
 	@Override
-	default void drawHoverOverlays(GuiGraphics guiGraphics) {
-		throw new UnsupportedOperationException();
-	}
+	default void drawHoverOverlays(GuiGraphics guiGraphics) {}
 	
 	@SuppressWarnings("removal")
 	@Override
 	default List<Component> getTooltip() {
-		throw new UnsupportedOperationException(); // TODO
+		return List.of();
 	}
 	
 	@SuppressWarnings("removal")
 	@Override
-	default void getTooltip(ITooltipBuilder tooltipBuilder) {
-		throw new UnsupportedOperationException(); // TODO
-	}
+	default void getTooltip(ITooltipBuilder tooltipBuilder) {}
 	
 	@Override
-	default void drawTooltip(GuiGraphics guiGraphics, int i, int i1) {
-		throw new UnsupportedOperationException(); // TODO
-	}
+	default void drawTooltip(GuiGraphics guiGraphics, int i, int i1) {}
 	
 	@SuppressWarnings("removal")
 	@Override
@@ -48,9 +40,7 @@ public interface ITMRVRecipeSlotDrawable extends IRecipeSlotDrawable {
 	
 	@SuppressWarnings("removal")
 	@Override
-	default void addTooltipCallback(mezz.jei.api.gui.ingredient.IRecipeSlotTooltipCallback tooltipCallback) {
-		throw new UnsupportedOperationException(); // TODO
-	}
+	default void addTooltipCallback(mezz.jei.api.gui.ingredient.IRecipeSlotTooltipCallback tooltipCallback) {}
 	
 	@SuppressWarnings("removal")
 	@Override
@@ -59,8 +49,6 @@ public interface ITMRVRecipeSlotDrawable extends IRecipeSlotDrawable {
 	}
 	
 	@Override
-	default void drawHighlight(GuiGraphics guiGraphics, int colour) {
-		throw new UnsupportedOperationException(); // TODO
-	}
+	default void drawHighlight(GuiGraphics guiGraphics, int colour) {}
 	
 }

@@ -102,6 +102,25 @@ foreach ($stale in $staleTargets) {
 	Assert-True ($names -notcontains $stale) "absent: $stale"
 }
 
+# Every JEI type named by a shipped mixin must exist in the jar. A missing target only logs a
+# warning when the mixin has no injections, but with defaultRequire: 1 it is a startup crash.
+# Listing targets by hand is what missed the 19.51 and 19.57 moves.
+$knownAbsentMixinTargets = @('mezz/jei/library/recipes/ExtendableRecipeCategoryHelper')
+$mixinRefPattern = [regex]'mezz/jei(?:/[A-Za-z0-9$_]+)*/[A-Z][A-Za-z0-9$_]*'
+$mixinRefs = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+foreach ($entry in $names) {
+	if (-not $entry.StartsWith('dev/nolij/toomanyrecipeviewers/mixin/')) { continue }
+	$bytes = Get-EntryBytes $entry
+	if ($null -eq $bytes) { continue }
+	$text = [System.Text.Encoding]::GetEncoding(28591).GetString($bytes)
+	foreach ($match in $mixinRefPattern.Matches($text)) { [void] $mixinRefs.Add($match.Value) }
+}
+$missingMixinTargets = @($mixinRefs | Where-Object {
+	$knownAbsentMixinTargets -notcontains $_ -and $names -notcontains ($_ + '.class')
+})
+Assert-True ($missingMixinTargets.Count -eq 0) "every JEI type used by a mixin is present ($($missingMixinTargets -join ', '))"
+Write-Host "  note  $($mixinRefs.Count) JEI types referenced by mixins, $($knownAbsentMixinTargets.Count) reviewed absent"
+
 Write-Host "mixin config"
 # Mixin 0.8.7 (the version NeoForge 21.1 ships) parses the mixin lists as List<String>;
 # the per-mixin {"class": ..., "required": false} form crashes the game at launch.
@@ -130,7 +149,6 @@ Write-Host "link completeness"
 $allowedMissing = @{
 	'mezz/jei/common/config/IClientConfigs' = 'field type of Internal.getOptionalClientConfigs, only ever read through that Optional'
 	'mezz/jei/common/util/LazyMappedList' = 'used by library/gui/ingredients/TagContentTooltipComponent, itself only reachable from library/gui/ingredients/RecipeSlot (absent)'
-	'mezz/jei/common/util/PathUtil' = 'only used by JsonArrayFileHelper, TMRV never reads JEI config files'
 	'mezz/jei/common/util/QuadUtil' = 'only used by item model baking (NeoForgeLimitedQuadItemModel)'
 	'mezz/jei/common/util/ServerCommandUtil' = 'JEI-server-only packets, never constructed client-side'
 	'mezz/jei/common/util/TimeUtil' = 'only used by JEI own library PluginManager, never instantiated on 21.1'
@@ -139,6 +157,7 @@ $allowedMissing = @{
 	'mezz/jei/library/gui/ingredients/RecipeSlot' = 'JEI internal RecipeLayout path, TMRV implements its own RecipeLayoutBuilder'
 	'mezz/jei/library/plugins/vanilla/ingredients/ItemStackHelper' = 'the vendored VanillaPlugin is never instantiated on 21.1, TMRV has its own ItemStackHelper'
 	'mezz/jei/library/recipes/RecipeSerializers' = 'JEI own vanilla recipe classes'
+	'mezz/jei/library/config/RecipeCategorySortingConfig$Snapshot' = 'only referenced by RecipeManagerInternal, which TMRV never instantiates'
 }
 
 $present = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)

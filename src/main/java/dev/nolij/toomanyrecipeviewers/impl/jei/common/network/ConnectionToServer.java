@@ -108,6 +108,10 @@ public class ConnectionToServer implements IConnectionToServer {
 		handle(recipeTransferPacket);
 	}
 	
+	private static boolean isSlotIndexValid(int index, int slotCount) {
+		return index >= 0 && index < slotCount;
+	}
+	
 	public static void handle(PacketRecipeTransfer recipeTransferPacket) {
 		final var containerScreen = EmiApi.getHandledScreen();
 		if (containerScreen == null) {
@@ -115,6 +119,35 @@ public class ConnectionToServer implements IConnectionToServer {
 		}
 		
 		final var containerMenu = containerScreen.getMenu();
+		final var slotCount = containerMenu.slots.size();
+		//? if >=21.1 {
+		for (final var index : recipeTransferPacket.inventorySlots) {
+			if (!isSlotIndexValid(index, slotCount)) {
+				LOGGER.error("Ignoring recipe transfer: inventory slot {} is outside the open menu ({} slots)", index, slotCount);
+				return;
+			}
+		}
+		for (final var index : recipeTransferPacket.craftingSlots) {
+			if (!isSlotIndexValid(index, slotCount)) {
+				LOGGER.error("Ignoring recipe transfer: crafting slot {} is outside the open menu ({} slots)", index, slotCount);
+				return;
+			}
+		}
+		//?} else {
+		/*for (final var slot : recipeTransferPacket.inventorySlots) {
+			if (!isSlotIndexValid(slot.index, slotCount)) {
+				LOGGER.error("Ignoring recipe transfer: inventory slot {} is outside the open menu ({} slots)", slot.index, slotCount);
+				return;
+			}
+		}
+		for (final var slot : recipeTransferPacket.craftingSlots) {
+			if (!isSlotIndexValid(slot.index, slotCount)) {
+				LOGGER.error("Ignoring recipe transfer: crafting slot {} is outside the open menu ({} slots)", slot.index, slotCount);
+				return;
+			}
+		}
+		*///?}
+		
 		final var inventorySlots = recipeTransferPacket.inventorySlots.stream()
 			//? if <21.1
 			//.map(x -> x.index)
@@ -125,6 +158,13 @@ public class ConnectionToServer implements IConnectionToServer {
 			.map(containerMenu::getSlot).toList();
 		
 		final var craftingSlotIndex = craftingSlots.stream().mapToInt(s -> s.index).toArray();
+		
+		for (final var operation : recipeTransferPacket.transferOperations) {
+			if (!isSlotIndexValid(operation.inventorySlotId(), slotCount) || !isSlotIndexValid(operation.craftingSlotId(), slotCount)) {
+				LOGGER.error("Ignoring recipe transfer: operation refers to slot {} / {}, open menu has {} slots", operation.inventorySlotId(), operation.craftingSlotId(), slotCount);
+				return;
+			}
+		}
 		
 		final var transferOperationIndex = new ArrayList<Optional<TransferOperation>>(craftingSlots.size());
 		for (final var craftingSlotId : craftingSlotIndex) {

@@ -16,8 +16,10 @@ import net.neoforged.fml.loading.FMLPaths;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -72,9 +74,14 @@ public class TMRVBookmarkManager implements IBookmarkManager {
 		try {
 			final JsonArray array = JsonParser.parseString(Files.readString(PATH)).getAsJsonArray();
 			for (JsonElement element : array) {
-				final var ingredient = EmiIngredientSerializer.getDeserialized(element);
-				if (!ingredient.isEmpty())
-					bookmarks.add(ingredient);
+				try {
+					final var ingredient = EmiIngredientSerializer.getDeserialized(element);
+					if (ingredient != null && !ingredient.isEmpty() && !(ingredient instanceof ErrorEmiStack))
+						bookmarks.add(ingredient);
+				} catch (Exception entryException) {
+					// one broken entry must not drop the rest of the list
+					LOGGER.error("Skipping unreadable TMRV bookmark {}", element, entryException);
+				}
 			}
 		} catch (Exception exception) {
 			LOGGER.error("Failed to load TMRV bookmarks from {}", PATH, exception);
@@ -86,21 +93,28 @@ public class TMRVBookmarkManager implements IBookmarkManager {
 		for (var bookmark : bookmarks)
 			array.add(EmiIngredientSerializer.getSerialized(bookmark));
 
+		// write-then-rename, so a crash mid-write cannot leave a truncated bookmark file behind
+		final var temp = PATH.resolveSibling(PATH.getFileName() + ".tmp");
 		try {
-			Files.writeString(PATH, GSON.toJson(array));
+			Files.writeString(temp, GSON.toJson(array));
+			try {
+				Files.move(temp, PATH, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+			} catch (AtomicMoveNotSupportedException exception) {
+				Files.move(temp, PATH, StandardCopyOption.REPLACE_EXISTING);
+			}
 		} catch (IOException exception) {
 			LOGGER.error("Failed to save TMRV bookmarks to {}", PATH, exception);
 		}
 	}
 
 	@Override
-	public boolean contains(ITypedIngredient<?> ingredient) {
+	public synchronized boolean contains(ITypedIngredient<?> ingredient) {
 		final var key = keyOf(ingredient);
 		return key != null && loaded().contains(key);
 	}
 
 	@Override
-	public boolean add(ITypedIngredient<?> ingredient) {
+	public synchronized boolean add(ITypedIngredient<?> ingredient) {
 		final var key = keyOf(ingredient);
 		if (key == null || !loaded().add(key))
 			return false;
@@ -110,7 +124,7 @@ public class TMRVBookmarkManager implements IBookmarkManager {
 	}
 
 	@Override
-	public boolean remove(ITypedIngredient<?> ingredient) {
+	public synchronized boolean remove(ITypedIngredient<?> ingredient) {
 		final var key = keyOf(ingredient);
 		if (key == null || !loaded().remove(key))
 			return false;
@@ -122,7 +136,7 @@ public class TMRVBookmarkManager implements IBookmarkManager {
 	/**
 	 * @return an immutable snapshot of the bookmarked ingredients
 	 */
-	public Set<EmiIngredient> getBookmarks() {
+	public synchronized Set<EmiIngredient> getBookmarks() {
 		return Collections.unmodifiableSet(new LinkedHashSet<>(loaded()));
 	}
 }

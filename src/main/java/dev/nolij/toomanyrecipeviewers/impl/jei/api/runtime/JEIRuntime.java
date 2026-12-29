@@ -7,6 +7,7 @@ import mezz.jei.api.recipe.transfer.IRecipeTransferManager;
 import mezz.jei.api.runtime.IBookmarkOverlay;
 //? if >=21.1 {
 import mezz.jei.api.runtime.IBookmarkManager;
+import mezz.jei.api.runtime.IJeiGuiRuntime;
 //?}
 import mezz.jei.api.runtime.IEditModeConfig;
 import mezz.jei.api.runtime.IIngredientFilter;
@@ -28,6 +29,7 @@ public class JEIRuntime implements IJeiRuntime {
 	private final IBookmarkOverlay bookmarkOverlay;
 	//? if >=21.1 {
 	private final IBookmarkManager bookmarkManager;
+	private final IJeiGuiRuntime guiRuntime;
 	//?}
 	private final IJeiHelpers jeiHelpers;
 	private final IIngredientManager ingredientManager;
@@ -45,6 +47,7 @@ public class JEIRuntime implements IJeiRuntime {
 		this.bookmarkOverlay = registration.getBookmarkOverlay();
 		//? if >=21.1 {
 		this.bookmarkManager = registration.getBookmarkManager();
+		this.guiRuntime = registration.getGuiRuntime();
 		//?}
 		this.jeiHelpers = registration.getJeiHelpers();
 		this.ingredientManager = registration.getIngredientManager();
@@ -59,6 +62,13 @@ public class JEIRuntime implements IJeiRuntime {
 	public @NotNull IRecipeManager getRecipeManager() {
 		return recipeManager;
 	}
+	
+	//? if >=21.1 {
+	@Override
+	public @NotNull IJeiGuiRuntime getGuiRuntime() {
+		return guiRuntime;
+	}
+	//?}
 	
 	@Override
 	public @NotNull IRecipesGui getRecipesGui() {

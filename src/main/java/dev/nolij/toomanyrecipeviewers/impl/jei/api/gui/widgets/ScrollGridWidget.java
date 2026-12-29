@@ -8,6 +8,9 @@ import mezz.jei.api.gui.inputs.RecipeSlotUnderMouse;
 import mezz.jei.api.gui.placement.HorizontalAlignment;
 import mezz.jei.api.gui.placement.VerticalAlignment;
 import mezz.jei.api.gui.widgets.IScrollGridWidget;
+//? if >=21.1 {
+import mezz.jei.api.gui.widgets.ScrollbarVisibility;
+//?}
 import mezz.jei.common.util.ImmutableRect2i;
 import net.minecraft.client.gui.navigation.ScreenPosition;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
@@ -16,6 +19,8 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+
+import static dev.nolij.toomanyrecipeviewers.TooManyRecipeViewersMod.LOGGER;
 
 public class ScrollGridWidget implements IScrollGridWidget {
 	
@@ -102,6 +107,40 @@ public class ScrollGridWidget implements IScrollGridWidget {
 	public Optional<RecipeSlotUnderMouse> getSlotUnderMouse(double x, double y) {
 		return Optional.empty(); // TODO
 	}
+	
+	//? if >=21.1 {
+	@Override
+	public IScrollGridWidget setSlots(List<IRecipeSlotDrawable> newSlots) {
+		final var converted = new ArrayList<ITMRVSlotWidget>(newSlots.size());
+		for (final var slot : newSlots) {
+			if (slot instanceof ITMRVSlotWidget tmrvSlotWidget) {
+				tmrvSlotWidget.drawBack(true);
+				converted.add(tmrvSlotWidget);
+			} else {
+				throw new IllegalStateException();
+			}
+		}
+		
+		slots.clear();
+		slots.addAll(converted);
+		
+		final var newRows = (int) Math.ceil(((double) slots.size()) / (double) columns);
+		if (scrollBar != null) {
+			scrollBar.setRows(newRows, visibleRows);
+		} else if (newRows > visibleRows) {
+			LOGGER.warn("setSlots grew the grid past {} rows but no scroll bar exists; the extra rows are unreachable", visibleRows);
+		}
+		
+		updateGrid();
+		return this;
+	}
+	
+	@Override
+	public IScrollGridWidget setScrollbarVisibility(ScrollbarVisibility visibility) {
+		LOGGER.debug("TMRV does not support scroll bar visibility settings; ignoring {}", visibility);
+		return this;
+	}
+	//?}
 	
 	@Override
 	public ScreenPosition getPosition() {

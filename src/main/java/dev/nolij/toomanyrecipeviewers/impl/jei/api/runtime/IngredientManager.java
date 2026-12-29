@@ -29,6 +29,9 @@ import mezz.jei.api.ingredients.IIngredientRenderer;
 import mezz.jei.api.ingredients.IIngredientType;
 import mezz.jei.api.ingredients.IIngredientTypeWithSubtypes;
 import mezz.jei.api.ingredients.ITypedIngredient;
+//? if >=21.1 {
+import mezz.jei.api.ingredients.rendering.IIngredientDecorator;
+//?}
 import mezz.jei.api.ingredients.subtypes.ISubtypeManager;
 import mezz.jei.api.ingredients.subtypes.UidContext;
 import mezz.jei.api.registration.IExtraIngredientRegistration;
@@ -123,11 +126,20 @@ public class IngredientManager implements IIngredientManager, IModIngredientRegi
 	
 	private final Map<IIngredientType<?>, Set<?>> removedIngredients = Collections.synchronizedMap(new Reference2ReferenceOpenHashMap<>());
 	private final Map<IIngredientType<?>, List<ITypedIngredient<?>>> typedIngredients = Collections.synchronizedMap(new Reference2ReferenceOpenHashMap<>());
+	//? if >=21.1 {
+	private final Map<IIngredientType<?>, List<IIngredientDecorator<?>>> ingredientDecorators = Collections.synchronizedMap(new Reference2ReferenceOpenHashMap<>());
+	//?}
 	
 	private record TypedIngredientUID(IIngredientType<?> type, String uid) {}
 	
 	private final Map<String, IIngredientType<?>> typeUidLookup = Collections.synchronizedMap(new Object2ReferenceOpenHashMap<>());
-	private final Map<TypedIngredientUID, Object> ingredientUidLookup = Collections.synchronizedMap(new Object2ReferenceOpenHashMap<>());
+	/** Built lazily from typedIngredients on the first uid lookup; cleared when ingredients are registered. */
+	private volatile @Nullable Map<TypedIngredientUID, Object> ingredientUidLookup;
+	/** Immutable copies handed to plugins; invalidated by registerIngredients/registerIngredientType/recipesBaked. */
+	private final Map<IIngredientType<?>, List<ITypedIngredient<?>>> typedSnapshots = new Object2ReferenceOpenHashMap<>();
+	private @Nullable List<ItemStack> itemStacksSnapshot;
+	private @Nullable List<FluidStack> fluidStacksSnapshot;
+	private @Nullable Set<IIngredientType<?>> ingredientTypesSnapshot;
 	
 	private volatile boolean locked = false;
 	
@@ -187,13 +199,6 @@ public class IngredientManager implements IIngredientManager, IModIngredientRegi
 			typedIngredients.get(type).add(typedIngredient);
 			//noinspection unchecked
 			registerIngredientBaseComparison(type, ingredient);
-			
-			try {
-				//noinspection unchecked
-				ingredientUidLookup.put(getLegacyUid(type, ingredient), typedIngredient);
-			} catch (Throwable t) {
-				LOGGER.error("Error adding UID lookup entry for stack {}", emiStack, t);
-			}
 		}
 	}
 	
@@ -271,18 +276,27 @@ public class IngredientManager implements IIngredientManager, IModIngredientRegi
 	}
 	
 	//region IIngredientManager	
-	public @Unmodifiable <V> Collection<ITypedIngredient<V>> getAllTypedIngredients(IIngredientType<V> jeiType) {
+	public synchronized @Unmodifiable <V> Collection<ITypedIngredient<V>> getAllTypedIngredients(IIngredientType<V> jeiType) {
 		//noinspection rawtypes,unchecked
-		return (Collection) typedIngredients.get(jeiType);
+		return (Collection) typedSnapshots.computeIfAbsent(jeiType, t -> {
+			final var typed = (List<ITypedIngredient<?>>) (List) typedIngredients.get(t);
+			return typed == null ? List.of() : List.copyOf(typed);
+		});
 	}
 	
 	@SuppressWarnings("unchecked")
 	@Override
 	public @Unmodifiable <V> Collection<V> getAllIngredients(IIngredientType<V> jeiType) {
-		if (jeiType == VanillaTypes.ITEM_STACK && itemStacks != null) {
-			return (Collection<V>) itemStacks;
-		} else if (jeiType == fluidHelper.getFluidIngredientType() && fluidStacks != null) {
-			return (Collection<V>) fluidStacks;
+		synchronized (this) {
+			if (jeiType == VanillaTypes.ITEM_STACK && itemStacks != null) {
+				if (itemStacksSnapshot == null)
+					itemStacksSnapshot = List.copyOf(itemStacks);
+				return (Collection<V>) (Collection<?>) itemStacksSnapshot;
+			} else if (jeiType == fluidHelper.getFluidIngredientType() && fluidStacks != null) {
+				if (fluidStacksSnapshot == null)
+					fluidStacksSnapshot = List.copyOf(fluidStacks);
+				return (Collection<V>) (Collection<?>) fluidStacksSnapshot;
+			}
 		}
 		
 		return getAllTypedIngredients(jeiType)
@@ -319,9 +333,27 @@ public class IngredientManager implements IIngredientManager, IModIngredientRegi
 	//?}
 	
 	@Override
-	public @Unmodifiable Collection<IIngredientType<?>> getRegisteredIngredientTypes() {
-		return classTypeMap.values();
+	public synchronized @Unmodifiable Collection<IIngredientType<?>> getRegisteredIngredientTypes() {
+		if (ingredientTypesSnapshot == null)
+			ingredientTypesSnapshot = Set.copyOf(classTypeMap.values());
+		return ingredientTypesSnapshot;
 	}
+	
+	//? if >=21.1 {
+	@Override
+	public synchronized <T> List<IIngredientDecorator<T>> getIngredientDecorators(IIngredientType<T> jeiType) {
+		//noinspection unchecked
+		final var decorators = (List<IIngredientDecorator<T>>) (List<?>) ingredientDecorators.get(jeiType);
+		return decorators == null ? List.of() : List.copyOf(decorators);
+	}
+	
+	public synchronized <T> void addIngredientDecorator(IIngredientType<T> jeiType, IIngredientDecorator<T> decorator) {
+		//noinspection unchecked
+		((List<IIngredientDecorator<T>>) (List<?>) ingredientDecorators.computeIfAbsent(jeiType, t -> new ArrayList<>())).add(decorator);
+		// TMRV keeps decorators for API completeness but does not draw them in its slot widgets
+		LOGGER.debug("Ingredient decorator {} registered for {} - ingredient decorators are not rendered by TMRV", decorator.getClass().getName(), jeiType.getUid());
+	}
+	//?}
 	
 	@Override
 	public Optional<IIngredientType<?>> getIngredientTypeForUid(String uid) {
@@ -373,6 +405,14 @@ public class IngredientManager implements IIngredientManager, IModIngredientRegi
 			this.listeners.forEach(listener -> listener.onIngredientsAdded(ingredientHelper, typedIngredients));
 		}
 	}
+	
+	//? if >=21.1 {
+	@Override
+	public <V> void refreshIngredientsAtRuntime(IIngredientType<V> jeiType, Collection<V> ingredients) {
+		// EMI bakes its stack list on reload; there is no in-place refresh to forward to.
+		LOGGER.warn("TMRV cannot refresh {} {}s at runtime, ignoring the request", ingredients.size(), jeiType.getIngredientClass().getSimpleName());
+	}
+	//?}
 	
 	@Override
 	public <V> void removeIngredientsAtRuntime(IIngredientType<V> jeiType, Collection<V> ingredients) {
@@ -485,13 +525,44 @@ public class IngredientManager implements IIngredientManager, IModIngredientRegi
 		}
 	}
 	
+	@SuppressWarnings({"removal", "unchecked", "rawtypes"})
+	private Map<TypedIngredientUID, Object> ingredientUidLookup() {
+		var lookup = ingredientUidLookup;
+		if (lookup != null)
+			return lookup;
+		
+		synchronized (this) {
+			lookup = ingredientUidLookup;
+			if (lookup != null)
+				return lookup;
+			
+			lookup = new Object2ReferenceOpenHashMap<>();
+			for (final var typedList : typedIngredients.values()) {
+				for (final var typed : typedList) {
+					try {
+						final var type = (IIngredientType) typed.getType();
+						final var ingredient = typed.getIngredient();
+						lookup.put(getLegacyUid(type, ingredient),
+							(type == VanillaTypes.ITEM_STACK || type == fluidHelper.getFluidIngredientType())
+								? typed : ingredient);
+					} catch (Throwable t) {
+						LOGGER.error("Error adding UID lookup entry for stack {}", typed, t);
+					}
+				}
+			}
+			
+			ingredientUidLookup = lookup;
+			return lookup;
+		}
+	}
+	
 	@SuppressWarnings({
 		//? if >=21.1
 		"removal",
 		"unchecked"})
 	@Override
 	public <V> Optional<V> getIngredientByUid(IIngredientType<V> jeiType, String uid) {
-		final var lookedUp = ingredientUidLookup.get(new TypedIngredientUID(jeiType, uid));
+		final var lookedUp = ingredientUidLookup().get(new TypedIngredientUID(jeiType, uid));
 		if (lookedUp == null)
 			return Optional.empty();
 		
@@ -509,7 +580,7 @@ public class IngredientManager implements IIngredientManager, IModIngredientRegi
 		"unchecked"})
 	@Override
 	public <V> Optional<ITypedIngredient<V>> getTypedIngredientByUid(IIngredientType<V> jeiType, String uid) {
-		final var lookedUp = ingredientUidLookup.get(new TypedIngredientUID(jeiType, uid));
+		final var lookedUp = ingredientUidLookup().get(new TypedIngredientUID(jeiType, uid));
 		if (lookedUp == null)
 			return Optional.empty();
 		
@@ -535,7 +606,7 @@ public class IngredientManager implements IIngredientManager, IModIngredientRegi
 	// ponytail: built lazily on first search query; aliases are lock-guarded during
 	// registration so it cannot go stale within one IngredientManager lifetime
 	private volatile @Nullable Map<EmiIngredient, Collection<String>> aliasLookup;
-	private Map<EmiIngredient, Collection<String>> getAliasLookup() {
+	private synchronized Map<EmiIngredient, Collection<String>> getAliasLookup() {
 		final var result = aliasLookup;
 		if (result != null)
 			return result;
@@ -546,7 +617,11 @@ public class IngredientManager implements IIngredientManager, IModIngredientRegi
 				.map(Component::getString)
 				.toList();
 			for (final var stack : alias.stacks())
-				lookup.putIfAbsent(stack, strings);
+				lookup.merge(stack, strings, (first, second) -> {
+					final var merged = new ArrayList<String>(first);
+					merged.addAll(second);
+					return merged;
+				});
 		}
 		
 		aliasLookup = lookup;
@@ -609,9 +684,11 @@ public class IngredientManager implements IIngredientManager, IModIngredientRegi
 	
 	//region IIngredientAliasRegistration
 	@Override
-	public <I> void addAlias(ITypedIngredient<I> typedIngredient, String alias) {
-		if (locked)
-			throw new IllegalStateException("Tried to add ingredient alias after registry is locked");
+	public synchronized <I> void addAlias(ITypedIngredient<I> typedIngredient, String alias) {
+		if (locked) {
+			LOGGER.error("Tried to add ingredient alias `{}` after registry is locked", alias);
+			return;
+		}
 		
 		final var threadContext = JEIPluginManager.threadContext.get();
 		if (threadContext != null && threadContext.plugin().type().partialLoad)
@@ -717,6 +794,9 @@ public class IngredientManager implements IIngredientManager, IModIngredientRegi
 		if (threadContext != null && threadContext.plugin().type().partialLoad)
 			return;
 		
+		clearIngredientSnapshots();
+		ingredientUidLookup = null;
+		
 		if (itemStacks != null && jeiType == VanillaTypes.ITEM_STACK)
 			//noinspection unchecked
 			itemStacks.addAll((Collection<ItemStack>) ingredients);
@@ -728,11 +808,6 @@ public class IngredientManager implements IIngredientManager, IModIngredientRegi
 		
 		for (final var ingredient : ingredients) {
 			final var emiStack = getEMIStack(jeiType, ingredient);
-			
-			if (jeiType == VanillaTypes.ITEM_STACK || jeiType == fluidHelper.getFluidIngredientType())
-				ingredientUidLookup.put(getLegacyUid(jeiType, ingredient), emiStack);
-			else
-				ingredientUidLookup.put(getLegacyUid(jeiType, ingredient), ingredient);
 			
 			//noinspection unchecked
 			typedIngredients.add((ITypedIngredient<V>) emiStack);
@@ -772,9 +847,18 @@ public class IngredientManager implements IIngredientManager, IModIngredientRegi
 		}));
 	}
 	
+	private void clearIngredientSnapshots() {
+		typedSnapshots.clear();
+		itemStacksSnapshot = null;
+		fluidStacksSnapshot = null;
+		ingredientTypesSnapshot = null;
+	}
+	
 	private synchronized <V> void registerIngredientType(IngredientInfo<V> ingredientInfo, Collection<V> ingredients) {
 		if (locked)
 			throw new IllegalStateException("Tried to add ingredient type after registry is locked");
+		
+		clearIngredientSnapshots();
 		
 		final var jeiType = ingredientInfo.getIngredientType();
 		
@@ -820,11 +904,15 @@ public class IngredientManager implements IIngredientManager, IModIngredientRegi
 	}
 	
 	@Override
-	public void recipesBaked() throws IllegalStateException {
-		if (!locked)
-			throw new IllegalStateException();
+	public synchronized void recipesBaked() throws IllegalStateException {
+		if (!locked) {
+			// registration failed earlier; do not take the whole EMI reload down with it
+			LOGGER.error("Ingredients were baked before TMRV finished registering, skipping post-bake cleanup");
+			return;
+		}
 		
 		removedIngredients.clear();
+		clearIngredientSnapshots();
 		
 		itemStacks = null;
 		fluidStacks = null;

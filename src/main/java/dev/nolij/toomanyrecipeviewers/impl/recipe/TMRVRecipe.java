@@ -20,7 +20,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 import java.util.Objects;
 
-public class TMRVRecipe<T> implements EmiRecipe, IDebuggableRecipe, TooManyRecipeViewers.IPostBakeListener {
+public class TMRVRecipe<T> implements EmiRecipe, IDebuggableRecipe {
 	
 	private final IngredientManager ingredientManager;
 	
@@ -33,14 +33,17 @@ public class TMRVRecipe<T> implements EmiRecipe, IDebuggableRecipe, TooManyRecip
 	private final List<EmiIngredient> catalysts;
 	private final boolean supportsRecipeTree;
 	
-	/** Immutable extraction result; null after a bake frees it, and rebuilt exactly once on demand. */
+	/**
+	 * Immutable extraction result. Kept after the bake on purpose: rebuilding it would run the
+	 * plugin's {@code setRecipe} again, on whatever thread asks for the inputs first (usually the
+	 * render thread), which stalls the client on large recipes.
+	 */
 	private record RecipeData(List<EmiIngredient> inputs, List<EmiStack> outputs) {}
 	
-	private volatile @Nullable RecipeData recipeData;
+	private final RecipeData recipeData;
 	
 	public TMRVRecipe(TooManyRecipeViewers runtime, RecipeManager.Category<T> category, T jeiRecipe, ResourceLocation id) {
 		Objects.requireNonNull(category.getJEICategory());
-		runtime.addPostBakeListener(this);
 		this.ingredientManager = runtime.ingredientManager;
 		this.category = category;
 		this.jeiRecipe = jeiRecipe;
@@ -61,22 +64,6 @@ public class TMRVRecipe<T> implements EmiRecipe, IDebuggableRecipe, TooManyRecip
 		return builder;
 	}
 	
-	/**
-	 * Rebuilds the layout at most once after a bake, even under concurrent access: without memoization
-	 * every post-bake {@code getInputs()}/{@code getOutputs()} call re-ran the plugin's whole
-	 * {@code setRecipe}, which is the single most expensive thing this class can do.
-	 */
-	private synchronized @NotNull RecipeData data() {
-		var data = this.recipeData;
-		if (data == null) {
-			final var extracted = buildRecipe().extractEMIRecipeData();
-			data = new RecipeData(extracted.inputs(), extracted.outputs());
-			this.recipeData = data;
-		}
-		
-		return data;
-	}
-	
 	@Override
 	public EmiRecipeCategory getCategory() {
 		return category.getEMICategory();
@@ -89,7 +76,7 @@ public class TMRVRecipe<T> implements EmiRecipe, IDebuggableRecipe, TooManyRecip
 	
 	@Override
 	public List<EmiIngredient> getInputs() {
-		return data().inputs();
+		return recipeData.inputs();
 	}
 	
 	@Override
@@ -99,7 +86,7 @@ public class TMRVRecipe<T> implements EmiRecipe, IDebuggableRecipe, TooManyRecip
 	
 	@Override
 	public List<EmiStack> getOutputs() {
-		return data().outputs();
+		return recipeData.outputs();
 	}
 	
 	@Override
@@ -169,11 +156,6 @@ public class TMRVRecipe<T> implements EmiRecipe, IDebuggableRecipe, TooManyRecip
 	@Override
 	public DebugInfo getDebugInfo() {
 		return new DebugInfo("TMRVRecipe", id, 0x7700FF00);
-	}
-	
-	@Override
-	public void recipesBaked() throws IllegalStateException {
-		recipeData = null;
 	}
 	
 }

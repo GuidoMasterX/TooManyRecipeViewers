@@ -4,8 +4,8 @@ import dev.emi.emi.api.stack.EmiIngredient;
 import dev.emi.emi.api.widget.Bounds;
 import dev.emi.emi.api.widget.TankWidget;
 import dev.emi.emi.screen.EmiScreenManager;
-import dev.nolij.toomanyrecipeviewers.impl.jei.api.gui.drawable.OffsetDrawable;
 import dev.nolij.toomanyrecipeviewers.impl.jei.api.gui.builder.TMRVIngredientCollector;
+import dev.nolij.toomanyrecipeviewers.impl.jei.api.gui.drawable.OffsetDrawable;
 import dev.nolij.toomanyrecipeviewers.impl.jei.api.runtime.IngredientManager;
 import dev.nolij.toomanyrecipeviewers.impl.ingredient.ErrorEmiStack;
 import dev.nolij.toomanyrecipeviewers.util.FluidRendererParameters;
@@ -21,78 +21,53 @@ import net.minecraft.tags.TagKey;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
 
 public class TMRVTankWidget extends TankWidget implements ITMRVRecipeSlotDrawable, ITMRVSlotWidget {
 	
-	private final IngredientManager ingredientManager;
-	private final RecipeIngredientRole role;
-	private ImmutableRect2i rect;
-	private boolean visible = true;
-	
-	private final TMRVIngredientCollector ingredientCollector;
-	private @Nullable TMRVIngredientCollector overrideIngredientCollector = null;
-	
-	private @Nullable String name = null;
-	
-	private @Nullable OffsetDrawable background = null;
-	private @Nullable OffsetDrawable overlay = null;
-	
-	private final List<IRecipeSlotRichTooltipCallback> tooltipCallbacks = new ArrayList<>();
-	
-	@Nullable
-	private Bounds cachedBounds = null;
-	private boolean cachedBoundsOutput = false;
+	private final TMRVSlotState state;
 	
 	public TMRVTankWidget(IngredientManager ingredientManager, RecipeIngredientRole role, FluidRendererParameters fluidRendererParameters, ImmutableRect2i rect) {
 		super(ErrorEmiStack.INSTANCE, rect.x(), rect.y(), rect.width(), rect.height(), fluidRendererParameters.capacity());
-		this.ingredientManager = ingredientManager;
-		this.role = role;
-		this.rect = rect;
-		this.ingredientCollector = new TMRVIngredientCollector(ingredientManager);
-	}
-	
-	private TMRVIngredientCollector getActiveIngredientCollector() {
-		return overrideIngredientCollector == null ? ingredientCollector : overrideIngredientCollector;
+		this.state = new TMRVSlotState(ingredientManager, role, rect);
 	}
 	
 	@Override
 	public TMRVIngredientCollector getIngredientCollector() {
-		return ingredientCollector;
+		return state.collector();
 	}
 	
 	@Override
 	public void setName(@Nullable String name) {
-		this.name = name;
+		state.setName(name);
 	}
 	
 	@Override
 	public void setBackground(@Nullable OffsetDrawable background) {
-		this.background = background;
+		state.setBackground(background);
 	}
 	
 	@Override
 	public void setOverlay(@Nullable OffsetDrawable overlay) {
-		this.overlay = overlay;
+		state.setOverlay(overlay);
 	}
 	
 	@Override
 	public void addTooltipCallbacks(List<IRecipeSlotRichTooltipCallback> tooltipCallbacks) {
-		this.tooltipCallbacks.addAll(tooltipCallbacks);
+		state.addTooltipCallbacks(tooltipCallbacks);
 	}
 	
 	@Override
 	public void setVisible(boolean visible) {
-		this.visible = visible;
+		state.setVisible(visible);
 	}
 	
 	//region SlotWidget
 	@Override
 	public void render(GuiGraphics draw, int mouseX, int mouseY, float delta) {
-		if (!visible)
+		if (!state.visible())
 			return;
 		
 		super.render(draw, mouseX, mouseY, delta);
@@ -100,40 +75,33 @@ public class TMRVTankWidget extends TankWidget implements ITMRVRecipeSlotDrawabl
 	
 	@Override
 	public Bounds getBounds() {
-		if (!visible)
-			return Bounds.EMPTY;
-		
-		if (cachedBounds == null || cachedBoundsOutput != this.output) {
-			final var rect = this.rect.expandBy(this.output ? 6 : 1);
-			this.cachedBoundsOutput = this.output;
-			this.cachedBounds = new Bounds(rect.x(), rect.y(), rect.width(), rect.height());
-		}
-		
-		return cachedBounds;
+		return state.bounds(this.output);
 	}
 	
 	@Override
 	public void drawBackground(GuiGraphics draw, int mouseX, int mouseY, float delta) {
-		TMRVSlotWidget.drawJEIBackground(background, draw, rect.x(), rect.y());
+		final var rect = state.rect();
+		TMRVSlotWidget.drawJEIBackground(state.background(), draw, rect.x(), rect.y());
 		
 		super.drawBackground(draw, mouseX, mouseY, delta);
 	}
 	
 	@Override
 	public void drawOverlay(GuiGraphics draw, int mouseX, int mouseY, float delta) {
-		TMRVSlotWidget.drawJEIOverlay(overlay, draw, rect.x(), rect.y());
+		final var rect = state.rect();
+		TMRVSlotWidget.drawJEIOverlay(state.overlay(), draw, rect.x(), rect.y());
 		
 		super.drawOverlay(draw, mouseX, mouseY, delta);
 	}
 	
 	@Override
 	public EmiIngredient getStack() {
-		return getActiveIngredientCollector().getEMIIngredient();
+		return state.activeCollector().getEMIIngredient();
 	}
 	
 	@Override
 	protected void addSlotTooltip(List<ClientTooltipComponent> list) {
-		TMRVSlotWidget.applyTooltipCallbacks(list, tooltipCallbacks, this);
+		TMRVSlotWidget.applyTooltipCallbacks(list, state.tooltipCallbacks(), this);
 		
 		super.addSlotTooltip(list);
 	}
@@ -147,64 +115,64 @@ public class TMRVTankWidget extends TankWidget implements ITMRVRecipeSlotDrawabl
 	
 	@Override
 	public IIngredientConsumer createDisplayOverrides() {
-		if (overrideIngredientCollector == null)
-			overrideIngredientCollector = new TMRVIngredientCollector(ingredientManager);
-		
-		return overrideIngredientCollector;
+		return state.createDisplayOverrides();
 	}
 	
 	@Override
 	public void clearDisplayOverrides() {
-		overrideIngredientCollector = null;
+		state.clearDisplayOverrides();
 	}
 	
 	@SuppressWarnings("removal")
 	@Override
 	public Rect2i getRect() {
-		return rect.toMutable();
+		return state.rect().toMutable();
 	}
 	
 	@Override
 	public void setPosition(int x, int y) {
-		this.rect = new ImmutableRect2i(x, y, rect.width(), rect.height());
-		this.cachedBounds = null;
+		state.setPosition(x, y);
 	}
 	
 	@Override
 	public Stream<ITypedIngredient<?>> getAllIngredients() {
-		return getActiveIngredientCollector().stream();
+		return state.activeCollector().stream();
 	}
 	
 	@Override
 	public @Unmodifiable List<@Nullable ITypedIngredient<?>> getAllIngredientsList() {
-		return getActiveIngredientCollector().getCollectedIngredients();
+		return state.activeCollector().getCollectedIngredients();
 	}
 	
 	@Override
 	public Optional<ITypedIngredient<?>> getDisplayedIngredient() {
-		return getAllIngredients().findFirst();
+		final var ingredients = state.activeCollector().getCollectedIngredients();
+		if (ingredients.isEmpty())
+			return Optional.empty();
+		
+		return Optional.ofNullable(ingredients.get(0));
 	}
 	
 	@Override
 	public RecipeIngredientRole getRole() {
-		return this.role;
+		return state.role;
 	}
 	
 	@Override
 	public boolean isEmpty() {
-		return getActiveIngredientCollector().isEmpty();
+		return state.activeCollector().isEmpty();
 	}
 	
 	@Override
 	public Optional<String> getSlotName() {
-		return Optional.ofNullable(name);
+		return state.slotName();
 	}
 	
 	//? if >=21.1
 	@Override
 	public Optional<TagKey<?>> getTagKey() {
 		//? if >=21.1
-		return TMRVTagKeys.getTagKeyEquivalent(ingredientManager, getActiveIngredientCollector().getCollectedIngredients());
+		return TMRVTagKeys.getTagKeyEquivalent(state.ingredientManager, state.activeCollector().getCollectedIngredients());
 		//? if <21.1
 		//return Optional.empty();
 	}

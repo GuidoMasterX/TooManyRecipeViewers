@@ -20,6 +20,10 @@ public class TMRVCategory<T> extends EmiRecipeCategory {
 	private final IRecipeCategory<T> jeiCategory;
 	private final Plugin plugin;
 	
+	private mezz.jei.api.gui.drawable.IDrawable cachedIcon;
+	private boolean iconResolved = false;
+	private String cachedFallbackText;
+	
 	public TMRVCategory(IRecipeCategory<T> jeiCategory, Plugin plugin) {
 		super(jeiCategory.getRecipeType().getUid(), null);
 		this.jeiCategory = jeiCategory;
@@ -31,16 +35,24 @@ public class TMRVCategory<T> extends EmiRecipeCategory {
 				context.fill(x - 1, y - 1, 18, 21, 0x7700FF00);
 			}
 			
-			final var icon = this.jeiCategory.getIcon();
-			if (icon != null) {
-				icon.draw(context.raw(), x + (16 - icon.getWidth()) / 2, y + (16 - icon.getHeight()) / 2);
+			// plugins often build a new drawable per getIcon() call; resolve it once
+			if (!iconResolved) {
+				iconResolved = true;
+				cachedIcon = this.jeiCategory.getIcon();
+			}
+			
+			if (cachedIcon != null) {
+				cachedIcon.draw(context.raw(), x + (16 - cachedIcon.getWidth()) / 2, y + (16 - cachedIcon.getHeight()) / 2);
 			} else {
 				final var workstations = EmiApi.getRecipeManager().getWorkstations(this);
 				if (!workstations.isEmpty()) {
 					(workstations.getFirst()).render(context.raw(), x, y, delta, 1);
 				} else {
-					final var title = this.jeiCategory.getTitle().getString();
-					context.drawCenteredTextWithShadow(EmiPort.literal(title.substring(0, Math.min(2, title.length()))), x + 8, y + 2);
+					if (cachedFallbackText == null) {
+						final var title = this.jeiCategory.getTitle().getString();
+						cachedFallbackText = title.substring(0, Math.min(2, title.length()));
+					}
+					context.drawCenteredTextWithShadow(EmiPort.literal(cachedFallbackText), x + 8, y + 2);
 				}
 			}
 		};

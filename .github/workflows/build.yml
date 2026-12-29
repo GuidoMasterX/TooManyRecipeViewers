@@ -31,6 +31,10 @@ jobs:
       - name: Build
         run: ./gradlew build --stacktrace --no-daemon
         
+      - name: Audit jar
+        shell: pwsh
+        run: ./tools/audit_jar.ps1
+        
       - name: Upload artifacts
         if: always()
         uses: actions/upload-artifact@v4

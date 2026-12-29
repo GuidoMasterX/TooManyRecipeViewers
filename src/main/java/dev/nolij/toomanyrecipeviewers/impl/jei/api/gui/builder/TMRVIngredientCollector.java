@@ -7,6 +7,8 @@ import dev.nolij.toomanyrecipeviewers.impl.ingredient.TMRVStack;
 import dev.nolij.toomanyrecipeviewers.impl.jei.api.runtime.IngredientManager;
 import dev.nolij.toomanyrecipeviewers.impl.ingredient.ErrorIngredient;
 import dev.nolij.toomanyrecipeviewers.util.IStackish;
+
+import static dev.nolij.toomanyrecipeviewers.TooManyRecipeViewers.fluidHelper;
 import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.gui.builder.IIngredientAcceptor;
 import mezz.jei.api.gui.builder.IIngredientConsumer;
@@ -202,7 +204,7 @@ public class TMRVIngredientCollector implements IIngredientAcceptor<TMRVIngredie
 	@Override
 	public TMRVIngredientCollector addOptionalTypedIngredients(List<Optional<ITypedIngredient<?>>> typedIngredients) {
 		typedIngredients.stream()
-			.map(x -> x.orElse(null))
+			.flatMap(Optional::stream)
 			.forEach(this::addTypedIngredient);
 		
 		return this;
@@ -215,7 +217,7 @@ public class TMRVIngredientCollector implements IIngredientAcceptor<TMRVIngredie
 	
 	@Override
 	public TMRVIngredientCollector addFluidStack(Fluid fluid) {
-		return addEMIStack(FluidEmiStack.of(fluid));
+		return addEMIStack(FluidEmiStack.of(fluid, fluidHelper.bucketVolume()));
 	}
 	
 	@Override

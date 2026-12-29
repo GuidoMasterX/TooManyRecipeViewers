@@ -20,7 +20,7 @@ public class ScrollBarWidget extends Widget implements IPlaceable<ScrollBarWidge
 	private ImmutableRect2i dragRect;
 	
 	private int scroll = 0;
-	private final int maxScroll;
+	private int maxScroll;
 	private final Runnable onScroll;
 	
 	public ScrollBarWidget(ImmutableRect2i rect, int rows, int visibleRows, Runnable onScroll) {
@@ -28,6 +28,12 @@ public class ScrollBarWidget extends Widget implements IPlaceable<ScrollBarWidge
 		
 		this.maxScroll = rows - visibleRows;
 		this.onScroll = onScroll;
+	}
+	
+	public void setRows(int rows, int visibleRows) {
+		this.maxScroll = Math.max(0, rows - visibleRows);
+		scroll(Mth.clamp(scroll, 0, maxScroll));
+		updateDragRect();
 	}
 	
 	private boolean canScroll(int newScroll) {
@@ -47,8 +53,10 @@ public class ScrollBarWidget extends Widget implements IPlaceable<ScrollBarWidge
 	}
 	
 	private void updateDragRect() {
-		if (maxScroll == 0)
+		if (maxScroll == 0) {
+			dragRect = null;
 			return;
+		}
 		
 		final var increment = scrollRect.height() / ((double) maxScroll + 1);
 		this.dragRect = scrollRect
@@ -98,6 +106,9 @@ public class ScrollBarWidget extends Widget implements IPlaceable<ScrollBarWidge
 	
 	@Override
 	public void render(GuiGraphics draw, int mouseX, int mouseY, float delta) {
+		if (dragRect == null)
+			return;
+		
 		Internal.getTextures().getButtonForState(false, canScroll(scroll - 1), upRect.contains(mouseX, mouseY)).draw(draw, upRect);
 		Internal.getTextures().getButtonForState(false, canScroll(scroll + 1), downRect.contains(mouseX, mouseY)).draw(draw, downRect);
 		Internal.getTextures().getButtonForState(false, false, false).draw(draw, midRect);

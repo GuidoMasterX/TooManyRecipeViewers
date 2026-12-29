@@ -2,6 +2,7 @@
 	"required": true,
 	"minVersion": "0.8",
 	"package": "dev.nolij.toomanyrecipeviewers.mixin",
+	"plugin": "dev.nolij.toomanyrecipeviewers.mixin.TMRVMixinPlugin",
 	"compatibilityLevel": "JAVA_${mixin_java_version}",
 	"mixins": [],
 	"client": [

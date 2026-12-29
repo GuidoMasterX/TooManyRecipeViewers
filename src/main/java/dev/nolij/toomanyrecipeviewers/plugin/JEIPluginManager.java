@@ -47,7 +47,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.Callable;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinTask;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -67,8 +66,16 @@ public final class JEIPluginManager {
 		final List<Class<? extends T>> result = new ArrayList<>();
 		for (final var scanData : ModList.get().getAllScanData()) {
 			for (final var annotation : scanData.getAnnotations()) {
-				if (Objects.equals(annotation.annotationType(), annotationType)) {
-					result.add(Objects.requireNonNull(REFRACTION.getClassOrNull(annotation.memberName())).asSubclass(instanceClass));
+				if (!Objects.equals(annotation.annotationType(), annotationType))
+					continue;
+				
+				// one broken @JeiPlugin must not take the whole class initializer (and the game) down
+				try {
+					final var pluginClass = REFRACTION.getClassOrNull(annotation.memberName());
+					if (pluginClass != null)
+						result.add(pluginClass.asSubclass(instanceClass));
+				} catch (Throwable t) {
+					LOGGER.error("Skipping JEI plugin class {}", annotation.memberName(), t);
 				}
 			}
 		}
@@ -114,7 +121,11 @@ public final class JEIPluginManager {
 			
 			unfilteredPlugins.add(new LocatedPlugin(pluginID, plugin));
 			
-			plugin.onConfigManagerAvailable(jeiConfigManager);
+			try {
+				plugin.onConfigManagerAvailable(jeiConfigManager);
+			} catch (Throwable t) {
+				LOGGER.error("{}.onConfigManagerAvailable() threw an exception", pluginClass.getName(), t);
+			}
 		}
 	}
 	
@@ -200,7 +211,10 @@ public final class JEIPluginManager {
 		
 		pluginListString = String.join(", ", plugins.stream().map(Plugin::toString).toList());
 		
-		config.write(PLUGIN_CONFIG_FILE);
+		if (config.readFailed)
+			LOGGER.warn("Keeping the unreadable config file {} unchanged", PLUGIN_CONFIG_FILE);
+		else
+			config.write(PLUGIN_CONFIG_FILE);
 	}
 	
 	public void logLoadTimes() {
@@ -246,9 +260,7 @@ public final class JEIPluginManager {
 		return result;
 	}
 	
-	private synchronized void dispatch(Consumer<IModPlugin> dispatcher, DispatchStrategy defaultDispatchStrategy, boolean skipVanillaPlugin, boolean skipPartialLoad, long worry) {
-		final var phase = new Exception().getStackTrace()[1].getMethodName();
-		
+	private synchronized void dispatch(String phase, Consumer<IModPlugin> dispatcher, DispatchStrategy defaultDispatchStrategy, boolean skipVanillaPlugin, boolean skipPartialLoad, long worry) {
 		if (defaultPhaseOverrides.containsKey(phase))
 			defaultDispatchStrategy = defaultPhaseOverrides.get(phase);
 		else
@@ -300,20 +312,21 @@ public final class JEIPluginManager {
 			}
 		}
 		
-		final CompletableFuture<List<DispatchResult>> mainThreadDispatch;
+		final List<DispatchResult> mainThreadDispatch;
 		if (syncMainPlugins.isEmpty()) {
-			mainThreadDispatch = null;
+			mainThreadDispatch = List.of();
+		} else if (Minecraft.getInstance().isSameThread()) {
+			// submitting to the main thread and joining from it would deadlock
+			mainThreadDispatch = singleThreadedDispatch(syncMainPlugins, phase, dispatcher);
 		} else {
-			mainThreadDispatch = Minecraft.getInstance().submit(() -> singleThreadedDispatch(syncMainPlugins, phase, dispatcher));
+			mainThreadDispatch = Minecraft.getInstance().submit(() -> singleThreadedDispatch(syncMainPlugins, phase, dispatcher)).join();
 		}
 		
 		if (!syncEMIPlugins.isEmpty()) {
 			results.addAll(singleThreadedDispatch(syncEMIPlugins, phase, dispatcher));
 		}
 		
-		if (mainThreadDispatch != null) {
-			results.addAll(mainThreadDispatch.join());
-		}
+		results.addAll(mainThreadDispatch);
 		
 		if (asyncTasks != null) {
 			for (final var task : asyncTasks) {
@@ -335,69 +348,69 @@ public final class JEIPluginManager {
 	}
 	
 	public void registerItemSubtypes(ISubtypeRegistration registration) {
-		dispatch(x -> x.registerItemSubtypes(registration), DispatchStrategy.SYNC_EMI, true, false, 50L);
+		dispatch("registerItemSubtypes", x -> x.registerItemSubtypes(registration), DispatchStrategy.SYNC_EMI, true, false, 50L);
 	}
 	
 	public <T> void registerFluidSubtypes(ISubtypeRegistration registration, IPlatformFluidHelper<T> platformFluidHelper) {
-		dispatch(x -> x.registerFluidSubtypes(registration, platformFluidHelper), DispatchStrategy.SYNC_EMI, true, false, 10L);
+		dispatch("registerFluidSubtypes", x -> x.registerFluidSubtypes(registration, platformFluidHelper), DispatchStrategy.SYNC_EMI, true, false, 10L);
 	}
 	
 	public void registerIngredients(IModIngredientRegistration registration) {
-		dispatch(x -> x.registerIngredients(registration), DispatchStrategy.ASYNC, true, false, 100L);
+		dispatch("registerIngredients", x -> x.registerIngredients(registration), DispatchStrategy.ASYNC, true, false, 100L);
 	}
 	
 	public void registerExtraIngredients(IExtraIngredientRegistration registration) {
-		dispatch(x -> x.registerExtraIngredients(registration), DispatchStrategy.ASYNC, true, true, 50L);
+		dispatch("registerExtraIngredients", x -> x.registerExtraIngredients(registration), DispatchStrategy.ASYNC, true, true, 50L);
 	}
 	
 	public void registerIngredientAliases(IIngredientAliasRegistration registration) {
-		dispatch(x -> x.registerIngredientAliases(registration), DispatchStrategy.ASYNC, true, true, 10L);
+		dispatch("registerIngredientAliases", x -> x.registerIngredientAliases(registration), DispatchStrategy.ASYNC, true, true, 10L);
 	}
 	
 	//? if >=21.1 {
 	public void registerModInfo(IModInfoRegistration modAliasRegistration) {
-		dispatch(x -> x.registerModInfo(modAliasRegistration), DispatchStrategy.SYNC_EMI, true, true, 10L);
+		dispatch("registerModInfo", x -> x.registerModInfo(modAliasRegistration), DispatchStrategy.SYNC_EMI, true, true, 10L);
 	}
 	//?}
 	
 	public void registerCategories(IRecipeCategoryRegistration registration) {
-		dispatch(x -> x.registerCategories(registration), DispatchStrategy.SYNC_EMI, false, false, 100L);
+		dispatch("registerCategories", x -> x.registerCategories(registration), DispatchStrategy.SYNC_EMI, false, false, 100L);
 	}
 	
 	public void registerVanillaCategoryExtensions(IVanillaCategoryExtensionRegistration registration) {
-		dispatch(x -> x.registerVanillaCategoryExtensions(registration), DispatchStrategy.SYNC_EMI, false, false, 100L);
+		dispatch("registerVanillaCategoryExtensions", x -> x.registerVanillaCategoryExtensions(registration), DispatchStrategy.SYNC_EMI, false, false, 100L);
 	}
 	
 	public void registerRecipes(IRecipeRegistration registration) {
-		dispatch(x -> x.registerRecipes(registration), DispatchStrategy.ASYNC, true, true, 500L);
+		dispatch("registerRecipes", x -> x.registerRecipes(registration), DispatchStrategy.ASYNC, true, true, 500L);
 	}
 	
 	public void registerRecipeTransferHandlers(IRecipeTransferRegistration registration) {
-		dispatch(x -> x.registerRecipeTransferHandlers(registration), DispatchStrategy.SYNC_EMI, true, true, 10L);
+		dispatch("registerRecipeTransferHandlers", x -> x.registerRecipeTransferHandlers(registration), DispatchStrategy.SYNC_EMI, true, true, 10L);
 	}
 	
 	public void registerRecipeCatalysts(IRecipeCatalystRegistration registration) {
-		dispatch(x -> x.registerRecipeCatalysts(registration), DispatchStrategy.SYNC_EMI, true, true, 10L);
+		dispatch("registerRecipeCatalysts", x -> x.registerRecipeCatalysts(registration), DispatchStrategy.SYNC_EMI, true, true, 10L);
 	}
 	
 	public void registerGuiHandlers(IGuiHandlerRegistration registration) {
-		dispatch(x -> x.registerGuiHandlers(registration), DispatchStrategy.SYNC_EMI, true, true, 10L);
+		dispatch("registerGuiHandlers", x -> x.registerGuiHandlers(registration), DispatchStrategy.SYNC_EMI, true, true, 10L);
 	}
 	
 	public void registerAdvanced(IAdvancedRegistration registration) {
-		dispatch(x -> x.registerAdvanced(registration), DispatchStrategy.SYNC_EMI, true, true, 10L);
+		dispatch("registerAdvanced", x -> x.registerAdvanced(registration), DispatchStrategy.SYNC_EMI, true, true, 10L);
 	}
 	
 	public void registerRuntime(IRuntimeRegistration registration) {
-		dispatch(x -> x.registerRuntime(registration), DispatchStrategy.SYNC_EMI, true, true, 10L);
+		dispatch("registerRuntime", x -> x.registerRuntime(registration), DispatchStrategy.SYNC_EMI, true, true, 10L);
 	}
 	
 	public void onRuntimeAvailable(IJeiRuntime jeiRuntime) {
-		dispatch(x -> x.onRuntimeAvailable(jeiRuntime), DispatchStrategy.SYNC_EMI, true, true, 100L);
+		dispatch("onRuntimeAvailable", x -> x.onRuntimeAvailable(jeiRuntime), DispatchStrategy.SYNC_EMI, true, true, 100L);
 	}
 	
 	public void onRuntimeUnavailable() {
-		dispatch(IModPlugin::onRuntimeUnavailable, DispatchStrategy.SYNC_EMI, true, true, 10L);
+		dispatch("onRuntimeUnavailable", IModPlugin::onRuntimeUnavailable, DispatchStrategy.SYNC_EMI, true, true, 10L);
 	}
 	
 	public void shutdown() {

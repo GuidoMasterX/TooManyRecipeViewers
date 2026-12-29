@@ -24,6 +24,7 @@ import mezz.jei.api.recipe.transfer.IRecipeTransferManager;
 import mezz.jei.api.recipe.vanilla.IVanillaRecipeFactory;
 //? if >=21.1 {
 import mezz.jei.api.runtime.IBookmarkManager;
+import mezz.jei.api.runtime.IJeiGuiRuntime;
 //?}
 import mezz.jei.api.runtime.IBookmarkOverlay;
 import mezz.jei.api.runtime.IEditModeConfig;
@@ -233,6 +234,13 @@ public final class TooManyRecipeViewers {
 		public IRecipeManager getRecipeManager() {
 			return runtime.recipeManager;
 		}
+		
+		//? if >=21.1 {
+		@Override
+		public IJeiGuiRuntime getGuiRuntime() {
+			return runtime.jeiRuntime.getGuiRuntime();
+		}
+		//?}
 		
 		@Override
 		public IRecipesGui getRecipesGui() {

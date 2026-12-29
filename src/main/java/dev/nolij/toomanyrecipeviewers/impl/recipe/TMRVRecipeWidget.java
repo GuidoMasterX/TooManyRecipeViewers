@@ -28,6 +28,8 @@ import mezz.jei.api.gui.inputs.IJeiGuiEventListener;
 import mezz.jei.api.gui.inputs.IJeiInputHandler;
 import mezz.jei.api.gui.placement.IPlaceable;
 //? if >=21.1 {
+import mezz.jei.api.gui.widgets.IButtonWidget;
+import mezz.jei.api.gui.widgets.ICycleButtonWidget;
 import mezz.jei.api.gui.widgets.IDrawableWidget;
 //?}
 import mezz.jei.api.gui.widgets.IRecipeExtrasBuilder;
@@ -39,7 +41,7 @@ import mezz.jei.api.gui.widgets.ITextWidget;
 import mezz.jei.api.recipe.RecipeIngredientRole;
 //? if >=21.1 {
 import dev.nolij.toomanyrecipeviewers.impl.widget.TMRVScrollBoxWidget;
-import mezz.jei.common.input.InputType;
+import mezz.jei.common.input.InputPhase;
 import mezz.jei.common.input.UserInput;
 //?} else {
 /*import mezz.jei.gui.input.InputType;
@@ -54,6 +56,7 @@ import org.jetbrains.annotations.Unmodifiable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 abstract class TMRVRecipeWidget extends Widget implements IRecipeExtrasBuilder {
 	
@@ -83,6 +86,10 @@ abstract class TMRVRecipeWidget extends Widget implements IRecipeExtrasBuilder {
 	private final ArrayList<IRecipeWidget> recipeWidgets = new ArrayList<>();
 	private final ArrayList<IJeiInputHandler> inputHandlers = new ArrayList<>();
 	private final ArrayList<IJeiGuiEventListener> guiEventListeners = new ArrayList<>();
+	
+	// recipe-local mouse position, captured in render; key events arrive without coordinates
+	private int lastMouseX = 0;
+	private int lastMouseY = 0;
 	
 	TMRVRecipeWidget(WidgetHolder widgets, int width, int height) {
 		this.widgets = widgets;
@@ -114,6 +121,9 @@ abstract class TMRVRecipeWidget extends Widget implements IRecipeExtrasBuilder {
 	
 	@Override
 	public void render(GuiGraphics draw, int mouseX, int mouseY, float delta) {
+		lastMouseX = mouseX;
+		lastMouseY = mouseY;
+		
 		final var context = EmiDrawContext.wrap(draw);
 		
 		renderSetup(context, mouseX, mouseY, delta);
@@ -135,9 +145,28 @@ abstract class TMRVRecipeWidget extends Widget implements IRecipeExtrasBuilder {
 	
 	@Override
 	public List<ClientTooltipComponent> getTooltip(int mouseX, int mouseY) {
+		// this widget renders before the slots; a non-empty list here would hide the ingredient
+		// tooltip under the cursor, so let the slot widget own that case
+		for (final var slot : slotDrawablesView.slots) {
+			// EMI widgets expose the real (expanded) bounds; ITMRVRecipeSlotDrawable.isMouseOver uses the
+			// inner 16x16 rect, which would miss the output slot border
+			final var hovered = slot instanceof dev.emi.emi.api.widget.Widget widget
+				? widget.getBounds().contains(mouseX, mouseY)
+				: slot.isMouseOver(mouseX, mouseY);
+			if (hovered)
+				return List.of();
+		}
+		
 		final var tooltipBuilder = new JemiTooltipBuilder();
 		buildTooltip(tooltipBuilder, mouseX, mouseY);
 		for (final var recipeWidget : recipeWidgets) {
+			// JEI 15.49 has no getScreenRectangle() on IRecipeWidget
+			//? if >=21.1 {
+			final var rect = recipeWidget.getScreenRectangle();
+			if (rect != null && !containsPoint(rect, mouseX, mouseY))
+				continue;
+			//?}
+			
 			final var position = recipeWidget.getPosition();
 			recipeWidget.getTooltip(tooltipBuilder, mouseX - position.x(), mouseY - position.y());
 		}
@@ -147,14 +176,24 @@ abstract class TMRVRecipeWidget extends Widget implements IRecipeExtrasBuilder {
 	
 	@Override
 	public boolean mouseClicked(int mouseX, int mouseY, int button) {
+		//? if >=21.1 {
 		return
+			handleInput(mouseX, mouseY, InputConstants.Type.MOUSE.getOrCreate(button), 0, InputPhase.PRESS) &&
+				handleInput(mouseX, mouseY, InputConstants.Type.MOUSE.getOrCreate(button), 0, InputPhase.RELEASE);
+		//?} else {
+		/*return
 			handleInput(mouseX, mouseY, InputConstants.Type.MOUSE.getOrCreate(button), 0, InputType.SIMULATE) &&
 				handleInput(mouseX, mouseY, InputConstants.Type.MOUSE.getOrCreate(button), 0, InputType.EXECUTE);
+		*///?}
 	}
 	
 	@Override
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-		return handleInput(EmiScreenManager.lastMouseX, EmiScreenManager.lastMouseY, InputConstants.getKey(keyCode, scanCode), modifiers, InputType.IMMEDIATE);
+		//? if >=21.1 {
+		return handleInput(lastMouseX, lastMouseY, UserInput.fromVanilla(keyCode, scanCode, modifiers));
+		//?} else {
+		/*return handleInput(lastMouseX, lastMouseY, InputConstants.getKey(keyCode, scanCode), modifiers, InputType.IMMEDIATE);
+		*///?}
 	}
 	
 	private static boolean containsPoint(ScreenRectangle area, int x, int y) {
@@ -165,8 +204,17 @@ abstract class TMRVRecipeWidget extends Widget implements IRecipeExtrasBuilder {
 	
 	protected abstract boolean handleInput(int mouseX, int mouseY, InputConstants.Key key);
 	
-	private boolean handleInput(int mouseX, int mouseY, InputConstants.Key key, int modifiers, InputType inputType) {
-		final var input = new UserInput(key, mouseX, mouseY, modifiers, inputType);
+	//? if >=21.1 {
+	private boolean handleInput(int mouseX, int mouseY, InputConstants.Key key, int modifiers, InputPhase phase) {
+		return handleInput(mouseX, mouseY, new UserInput(key, mouseX, mouseY, modifiers, phase));
+	}
+	//?} else {
+	/*private boolean handleInput(int mouseX, int mouseY, InputConstants.Key key, int modifiers, InputType inputType) {
+		return handleInput(mouseX, mouseY, new UserInput(key, mouseX, mouseY, modifiers, inputType));
+	}
+	*///?}
+	
+	private boolean handleInput(int mouseX, int mouseY, UserInput input) {
 		
 		for (final var inputHandler : inputHandlers) {
 			final var area = inputHandler.getArea();
@@ -176,6 +224,7 @@ abstract class TMRVRecipeWidget extends Widget implements IRecipeExtrasBuilder {
 					return true;
 			}
 		}
+		final var key = input.getKey();
 		for (final var guiEventListener : guiEventListeners) {
 			final var area = guiEventListener.getArea();
 			if (containsPoint(area, mouseX, mouseY)) {
@@ -184,7 +233,7 @@ abstract class TMRVRecipeWidget extends Widget implements IRecipeExtrasBuilder {
 				final var y = mouseY - position.y();
 				if (switch (key.getType()) {
 					case MOUSE -> guiEventListener.mouseReleased(x, y, key.getValue());
-					case KEYSYM -> guiEventListener.keyPressed(x, y, key.getValue(), 0, modifiers);
+					case KEYSYM -> guiEventListener.keyPressed(x, y, key.getValue(), 0, input.getModifiers());
 					default -> false;
 				})
 					return true;
@@ -218,6 +267,16 @@ abstract class TMRVRecipeWidget extends Widget implements IRecipeExtrasBuilder {
 	@Override
 	public IDrawableWidget addTooltipArea(int x, int y, int width, int height) {
 		return widgets.add(new JeiDrawableWidget(x, y, width, height));
+	}
+
+	@Override
+	public IButtonWidget<?> addButton(int x, int y, Runnable onPress) {
+		return new TMRVButtonWidget(x, y);
+	}
+
+	@Override
+	public <T> ICycleButtonWidget<T> addCycleButton(List<T> values, T initialValue, int x, int y, Consumer<T> onValueChanged) {
+		return new TMRVCycleButtonWidget<>(values, initialValue, x, y, onValueChanged);
 	}
 	//?}
 	

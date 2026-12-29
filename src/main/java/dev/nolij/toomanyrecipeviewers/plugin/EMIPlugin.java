@@ -20,6 +20,7 @@ import dev.nolij.toomanyrecipeviewers.impl.decorator.TMRVDebugDecorator;
 import dev.nolij.toomanyrecipeviewers.impl.jei.api.helpers.ModIDHelper;
 import dev.nolij.toomanyrecipeviewers.impl.jei.api.recipe.RecipeManager;
 import dev.nolij.toomanyrecipeviewers.impl.jei.api.recipe.advanced.RecipeManagerPluginHelper;
+import dev.nolij.toomanyrecipeviewers.impl.jei.api.registration.GuiHandlerRegistration;
 import dev.nolij.toomanyrecipeviewers.impl.jei.api.registration.RecipeRegistration;
 import dev.nolij.toomanyrecipeviewers.impl.jei.api.registration.RuntimeRegistration;
 import dev.nolij.toomanyrecipeviewers.impl.jei.api.runtime.IngredientManager;
@@ -43,7 +44,6 @@ import mezz.jei.library.ingredients.IngredientBlacklistInternal;
 import mezz.jei.library.ingredients.IngredientVisibility;
 import mezz.jei.library.ingredients.subtypes.SubtypeManager;
 import mezz.jei.library.load.registration.AdvancedRegistration;
-import mezz.jei.library.load.registration.GuiHandlerRegistration;
 import mezz.jei.library.load.registration.RecipeTransferRegistration;
 import mezz.jei.library.load.registration.SubtypeRegistration;
 //? if <21.1 {
@@ -55,6 +55,9 @@ import dev.nolij.toomanyrecipeviewers.impl.jei.common.ingredients.ItemStackHelpe
 import mezz.jei.library.plugins.vanilla.VanillaRecipeFactory;
 import mezz.jei.library.runtime.JeiHelpers;
 import mezz.jei.library.transfer.RecipeTransferHandlerHelper;
+//? if >=21.1 {
+import mezz.jei.library.plugins.jei.info.IngredientInfoRecipeCategory;
+//?}
 import net.minecraft.network.chat.Component;
 import net.neoforged.fml.loading.FMLPaths;
 import org.jetbrains.annotations.ApiStatus;
@@ -119,14 +122,18 @@ public final class EMIPlugin implements EmiPlugin {
 		if (runtime != null) {
 			final var jeiPlugins = runtime.jeiPluginManager;
 			
+			// notify plugins first: they may still read Internal.getJeiRuntime() in their cleanup
+			if (jeiPlugins != null)
+				jeiPlugins.onRuntimeUnavailable();
+			
 			runtime = null;
 			Internal.setRuntime(null);
 			Internal.setServerConnection(null);
+			// EMI dereferences this field unconditionally, so reset it to a no-op, not null
+			EmiRecipeFiller.extraHandlers = (handler, recipe) -> null;
 			
-			if (jeiPlugins != null) {
-				jeiPlugins.onRuntimeUnavailable();
+			if (jeiPlugins != null)
 				jeiPlugins.shutdown();
-			}
 		}
 	}
 	
@@ -180,13 +187,18 @@ public final class EMIPlugin implements EmiPlugin {
 		runtime.ingredientManager.registerIngredientListener(runtime.blacklist);
 		runtime.clientToggleState = new ClientToggleState();
 		final EditModeConfig.ISerializer serializer;
-		if (Files.exists(BLACKLIST_PATH))
-			serializer = new EditModeConfig.FileSerializer(BLACKLIST_PATH
-				//? if >=21.1
-				, Objects.requireNonNull(Minecraft.getInstance().level).registryAccess(), runtime.codecHelper
-			);
+		//? if >=21.1 {
+		final var level = Minecraft.getInstance().level;
+		if (Files.exists(BLACKLIST_PATH) && level != null)
+			serializer = new EditModeConfig.FileSerializer(BLACKLIST_PATH, level.registryAccess(), runtime.codecHelper);
 		else
 			serializer = VOID_SERIALIZER;
+		//?} else {
+		/*if (Files.exists(BLACKLIST_PATH))
+			serializer = new EditModeConfig.FileSerializer(BLACKLIST_PATH);
+		else
+			serializer = VOID_SERIALIZER;
+		*///?}
 		runtime.editModeConfig = new EditModeConfig(serializer, runtime.ingredientManager);
 		runtime.ingredientVisibility = new IngredientVisibility(runtime.blacklist, runtime.clientToggleState, runtime.editModeConfig, runtime.ingredientManager);
 	}
@@ -219,6 +231,12 @@ public final class EMIPlugin implements EmiPlugin {
 		runtime.recipeManager = new RecipeManager(runtime);
 		runtime.jeiPluginManager.registerCategories(runtime.recipeManager);
 		
+		//? if >=21.1 {
+		// real JEI registers this in JeiInternalPlugin, which TMRV cannot bundle (it reads MezzConfig);
+		// without it addIngredientInfo/addItemStackInfo throw when looking up the INFORMATION category
+		runtime.recipeManager.addRecipeCategories(new IngredientInfoRecipeCategory(Internal.getTextures()));
+		//?}
+		
 		registerVanillaCategoryExtensions();
 		
 		runtime.jeiPluginManager.registerRecipeCatalysts(runtime.recipeManager);
@@ -250,15 +268,23 @@ public final class EMIPlugin implements EmiPlugin {
 	
 	private void registerRecipeTransferHandlers() {
 		final var stackHelper = runtime.stackHelper;
-		final var handlerHelper = new RecipeTransferHandlerHelper(stackHelper, runtime.craftingCategory, Internal.getServerConnection());
+		//? if >=21.1 {
+		final var handlerHelper = new RecipeTransferHandlerHelper(stackHelper, runtime.ingredientManager, runtime.craftingCategory, Internal.getServerConnection());
+		//?} else {
+		/*final var handlerHelper = new RecipeTransferHandlerHelper(stackHelper, runtime.craftingCategory, Internal.getServerConnection());
+		*///?}
 		final var recipeTransferRegistration = new RecipeTransferRegistration(stackHelper, handlerHelper, runtime.jeiHelpers, Internal.getServerConnection());
 		runtime.jeiPluginManager.registerRecipeTransferHandlers(recipeTransferRegistration);
 		runtime.recipeTransferManager = recipeTransferRegistration.createRecipeTransferManager();
 		
 		EmiRecipeFiller.extraHandlers = (handler, recipe) -> {
-			final var jeiCategory = runtime.recipeManager.category(recipe.getCategory()).getJEICategory();
+			final var currentRuntime = runtime;
+			if (currentRuntime == null || currentRuntime.recipeManager == null)
+				return null;
+			
+			final var jeiCategory = currentRuntime.recipeManager.category(recipe.getCategory()).getJEICategory();
 			if (jeiCategory != null) {
-				return runtime.recipeTransferManager
+				return currentRuntime.recipeTransferManager
 					.getRecipeTransferHandler(handler, jeiCategory)
 					.map(JemiRecipeHandler::new)
 					.orElse(null);
@@ -268,9 +294,9 @@ public final class EMIPlugin implements EmiPlugin {
 	}
 	
 	private void registerGuiHandlers() {
-		final var guiHandlerRegistration = new GuiHandlerRegistration(runtime.jeiHelpers);
+		final var guiHandlerRegistration = new GuiHandlerRegistration(runtime.jeiHelpers, runtime.ingredientManager);
 		runtime.jeiPluginManager.registerGuiHandlers(guiHandlerRegistration);
-		runtime.screenHelper = guiHandlerRegistration.createGuiScreenHelper(runtime.ingredientManager);
+		runtime.screenHelper = guiHandlerRegistration.createGuiScreenHelper();
 		
 		runtime.emiRegistry.addGenericExclusionArea((screen, consumer) -> {
 			final var exclusions = runtime.screenHelper.getGuiExclusionAreas(screen).filter(Objects::nonNull).toList();

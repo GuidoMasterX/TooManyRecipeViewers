@@ -3,6 +3,7 @@ package dev.nolij.toomanyrecipeviewers.impl.widget;
 import dev.emi.emi.api.widget.Bounds;
 import dev.emi.emi.api.widget.Widget;
 import dev.emi.emi.runtime.EmiDrawContext;
+import dev.emi.emi.jemi.impl.JemiTooltipBuilder;
 import mezz.jei.api.gui.placement.HorizontalAlignment;
 import mezz.jei.api.gui.placement.VerticalAlignment;
 //? if >=21.1 {
@@ -11,6 +12,7 @@ import mezz.jei.api.gui.widgets.IRecipeWidgetTooltipCallback;
 import mezz.jei.api.gui.widgets.ITextWidget;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.world.inventory.tooltip.TooltipComponent;
 
@@ -64,6 +66,14 @@ public class TextWidget extends Widget implements ITextWidget {
 	}
 	
 	//region ITextWidget
+	@Override
+	public List<ClientTooltipComponent> getTooltip(int mouseX, int mouseY) {
+		final var builder = new JemiTooltipBuilder();
+		final var position = delegate.getPosition();
+		delegate.getTooltip(builder, mouseX - position.x(), mouseY - position.y());
+		return builder.tooltip;
+	}
+	
 	@Override
 	public ITextWidget setFont(Font font) {
 		delegate.setFont(font);

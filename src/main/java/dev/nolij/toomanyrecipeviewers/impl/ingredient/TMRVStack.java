@@ -60,11 +60,15 @@ public class TMRVStack<T> extends EmiStack {
 			//?} else
 			//this.key = helper.getUniqueId(ingredient, UidContext.Ingredient);
 		}
+		
+		setAmount(Math.max(1L, helper.getAmount(ingredient)));
 	}
 	
 	@Override
 	public EmiStack copy() {
-		return new TMRVStack<>(type, helper, renderer, helper.copyIngredient(ingredient));
+		final var copy = new TMRVStack<>(type, helper, renderer, helper.copyIngredient(ingredient));
+		copy.setAmount(getAmount());
+		return copy;
 	}
 	
 	@Override
@@ -126,7 +130,7 @@ public class TMRVStack<T> extends EmiStack {
 	//@SuppressWarnings("removal")
 	@Override
 	public List<Component> getTooltipText() {
-		return renderer.getTooltip(ingredient, Minecraft.getInstance().options.advancedItemTooltips ? TooltipFlag.NORMAL : TooltipFlag.ADVANCED);
+		return renderer.getTooltip(ingredient, Minecraft.getInstance().options.advancedItemTooltips ? TooltipFlag.ADVANCED : TooltipFlag.NORMAL);
 	}
 	
 	@Override

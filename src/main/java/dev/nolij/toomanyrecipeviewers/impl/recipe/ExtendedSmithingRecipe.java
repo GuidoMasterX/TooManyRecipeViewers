@@ -25,6 +25,9 @@ public class ExtendedSmithingRecipe<R extends SmithingRecipe> extends ExtendedRe
 	private final R backingRecipe;
 	private final ISmithingCategoryExtension<R> extension;
 	
+	private List<EmiIngredient> cachedInputs;
+	private List<EmiStack> cachedOutputs;
+	
 	public ExtendedSmithingRecipe(TooManyRecipeViewers runtime, R backingRecipe, ISmithingCategoryExtension<R> extension, ResourceLocation id) {
 		super(VanillaEmiRecipeCategories.SMITHING, backingRecipe, id);
 		this.runtime = runtime;
@@ -33,17 +36,24 @@ public class ExtendedSmithingRecipe<R extends SmithingRecipe> extends ExtendedRe
 	}
 	
 	@Override
-	public List<EmiIngredient> getInputs() {
-		return List.of(
-			collect(extension::setTemplate).getEMIIngredient(),
-			collect(extension::setBase).getEMIIngredient(),
-			collect(extension::setAddition).getEMIIngredient()
-		);
+	public synchronized List<EmiIngredient> getInputs() {
+		if (cachedInputs == null) {
+			cachedInputs = List.of(
+				collect(extension::setTemplate).getEMIIngredient(),
+				collect(extension::setBase).getEMIIngredient(),
+				collect(extension::setAddition).getEMIIngredient()
+			);
+		}
+		
+		return cachedInputs;
 	}
 	
 	@Override
-	public List<EmiStack> getOutputs() {
-		return collect(extension::setOutput).getEMIStacks();
+	public synchronized List<EmiStack> getOutputs() {
+		if (cachedOutputs == null)
+			cachedOutputs = collect(extension::setOutput).getEMIStacks();
+		
+		return cachedOutputs;
 	}
 	
 	@Override

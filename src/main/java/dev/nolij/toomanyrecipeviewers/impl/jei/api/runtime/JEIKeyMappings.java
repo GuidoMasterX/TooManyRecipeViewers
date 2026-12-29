@@ -36,6 +36,13 @@ public class JEIKeyMappings implements IInternalKeyMappings {
 			};
 		}
 		
+		//? if >=21.1 {
+		@Override
+		public boolean isActiveAndMatchesAllowingExtraModifiers(InputConstants.@NotNull Key key) {
+			return isActiveAndMatches(key);
+		}
+		//?}
+		
 		@Override
 		public boolean isUnbound() {
 			return !delegateGetter.get().isBound();
@@ -73,6 +80,13 @@ public class JEIKeyMappings implements IInternalKeyMappings {
 			return delegate.isActiveAndMatches(key);
 		}
 		
+		//? if >=21.1 {
+		@Override
+		public boolean isActiveAndMatchesAllowingExtraModifiers(InputConstants.@NotNull Key key) {
+			return delegate.isActiveAndMatches(key);
+		}
+		//?}
+		
 		@Override
 		public boolean isUnbound() {
 			return delegate.isUnbound();
@@ -109,6 +123,13 @@ public class JEIKeyMappings implements IInternalKeyMappings {
 		public boolean isActiveAndMatches(InputConstants.@NotNull Key key) {
 			return false;
 		}
+		
+		//? if >=21.1 {
+		@Override
+		public boolean isActiveAndMatchesAllowingExtraModifiers(InputConstants.@NotNull Key key) {
+			return false;
+		}
+		//?}
 		
 		@Override
 		public boolean isUnbound() {
@@ -276,12 +297,21 @@ public class JEIKeyMappings implements IInternalKeyMappings {
 	
 	@Override
 	public IJeiKeyMapping getCheatOneItem() {
-		return cheatOneToInventory;
+		//? if >=21.1 {
+		// EMI only has "give to inventory" binds, so the cursor variants stay unbound
+		return dummy;
+		//?} else {
+		/*return cheatOneToInventory;
+		*///?}
 	}
 	
 	@Override
 	public IJeiKeyMapping getCheatItemStack() {
-		return cheatStackToInventory;
+		//? if >=21.1 {
+		return dummy;
+		//?} else {
+		/*return cheatStackToInventory;
+		*///?}
 	}
 	
 	@Override
@@ -343,6 +373,36 @@ public class JEIKeyMappings implements IInternalKeyMappings {
 	@Override
 	public List<KeyMapping> getConfigKeyMappings() {
 		return List.of();
+	}
+	
+	@Override
+	public IJeiKeyMapping getToggleHideIngredientsWhenNotSearching() {
+		return dummy; // TODO
+	}
+	
+	@Override
+	public IJeiKeyMapping getTransferRecipeGui() {
+		return dummy; // TODO
+	}
+	
+	@Override
+	public IJeiKeyMapping getMaxTransferRecipeGui() {
+		return dummy; // TODO
+	}
+	
+	@Override
+	public IJeiKeyMapping getCheatOneItemToInventory() {
+		return cheatOneToInventory;
+	}
+	
+	@Override
+	public IJeiKeyMapping getCheatItemStackToInventory() {
+		return cheatStackToInventory;
+	}
+	
+	@Override
+	public IJeiKeyMapping getTabKey() {
+		return dummy; // TODO
 	}
 	//?}
 	

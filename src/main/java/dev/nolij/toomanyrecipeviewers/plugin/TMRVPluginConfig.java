@@ -142,20 +142,34 @@ public class TMRVPluginConfig {
 	@ZsonField(comment = "NOTE: Support will not be provided for errors caused by using this setting")
 	public Set<String> blockedEMIPluginModIDs = new HashSet<>();
 	
+	/** True when an existing config file could not be read; it is then left untouched instead of being overwritten. */
+	public transient boolean readFailed = false;
+	
 	public static @NotNull TMRVPluginConfig readOrCreate(final File file) {
 		final var result = read(file);
 		
 		if (result != null)
 			return result;
 		
-		return new TMRVPluginConfig();
+		final var fresh = new TMRVPluginConfig();
+		if (file != null && file.exists()) {
+			// parse or read failed: keep the user's file, do not replace their overrides with defaults
+			fresh.readFailed = true;
+		}
+		
+		return fresh;
 	}
 	
 	public static @Nullable TMRVPluginConfig read(final File file) {
 		if (file == null || !file.exists())
 			return null;
 		
-		return read(new FileReader(file));
+		try {
+			return read(new FileReader(file));
+		} catch (Throwable t) {
+			LOGGER.error("Error opening config {}: ", file, t);
+			return null;
+		}
 	}
 	
 	public static @Nullable TMRVPluginConfig read(final Reader input) {

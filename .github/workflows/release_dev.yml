@@ -1,6 +1,9 @@
 name: release_dev
 on: [ workflow_dispatch ]
 
+permissions:
+  contents: write
+
 jobs:
   publish:
     runs-on: ubuntu-22.04
@@ -22,6 +25,9 @@ jobs:
           cache-read-only: true
       - name: Build
         run: ./gradlew build -Prelease_channel=DEV_BUILD --stacktrace
+      - name: Audit jar
+        shell: pwsh
+        run: ./tools/audit_jar.ps1
       - name: Publish
         run: ./gradlew taugradle_publish -Prelease_channel=DEV_BUILD --stacktrace
         env:
