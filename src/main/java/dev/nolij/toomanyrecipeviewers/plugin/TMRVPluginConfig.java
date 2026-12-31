@@ -4,6 +4,8 @@ import dev.nolij.zson.Zson;
 import dev.nolij.zson.ZsonField;
 import dev.nolij.zson.ZsonValue;
 import net.minecraft.resources.ResourceLocation;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -11,16 +13,18 @@ import java.io.File;
 import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.Reader;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-import static dev.nolij.toomanyrecipeviewers.TooManyRecipeViewersMod.*;
-
 public class TMRVPluginConfig {
 	
+	private static final Logger LOGGER = LogManager.getLogger("toomanyrecipeviewers");
 	private static final Zson ZSON = new Zson();
 	
 	public TMRVPluginConfig() {}
@@ -164,8 +168,8 @@ public class TMRVPluginConfig {
 		if (file == null || !file.exists())
 			return null;
 		
-		try {
-			return read(new FileReader(file));
+		try (final var reader = new FileReader(file)) {
+			return read(reader);
 		} catch (Throwable t) {
 			LOGGER.error("Error opening config {}: ", file, t);
 			return null;
@@ -182,11 +186,27 @@ public class TMRVPluginConfig {
 	}
 	
 	public void write(final File file) {
-		try (final var writer = new FileWriter(file)) {
+		final var temp = new File(file.getPath() + ".tmp");
+		try (final var writer = new FileWriter(temp)) {
 			ZSON.write(Zson.obj2Map(this), writer);
 			writer.flush();
 		} catch (Throwable t) {
 			LOGGER.error("Error writing config: ", t);
+			temp.delete();
+			return;
+		}
+		
+		// write-then-rename, so a crash mid-write cannot leave a truncated config behind
+		try {
+			Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+		} catch (AtomicMoveNotSupportedException exception) {
+			try {
+				Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+			} catch (Throwable t) {
+				LOGGER.error("Error replacing config {}: ", file, t);
+			}
+		} catch (Throwable t) {
+			LOGGER.error("Error replacing config {}: ", file, t);
 		}
 	}
 	

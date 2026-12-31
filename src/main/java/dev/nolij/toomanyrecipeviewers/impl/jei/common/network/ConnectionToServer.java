@@ -108,7 +108,7 @@ public class ConnectionToServer implements IConnectionToServer {
 		handle(recipeTransferPacket);
 	}
 	
-	private static boolean isSlotIndexValid(int index, int slotCount) {
+	static boolean isSlotIndexValid(int index, int slotCount) {
 		return index >= 0 && index < slotCount;
 	}
 	

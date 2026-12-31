@@ -639,6 +639,21 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 		return EmiApi.getRecipeManager().getWorkstations(emiCategory).contains(normalizedEMIStack);
 	}
 	
+	/** One throwing plugin must not stop the remaining plugins, or the rest of TMRV registration. */
+	private <T> int addPluginRecipes(IRecipeManagerPlugin plugin, IRecipeCategory<T> category) {
+		final List<T> recipes;
+		try {
+			recipes = plugin.getRecipes(category);
+		} catch (RuntimeException | LinkageError e) {
+			LOGGER.error("Error getting recipes from Recipe Manager Plugin {} for category {}",
+				plugin.getClass().getName(), category.getRecipeType().getUid(), e);
+			return 0;
+		}
+		
+		addRecipes(category.getRecipeType(), recipes);
+		return recipes.size();
+	}
+	
 	public void addPlugins(List<IRecipeManagerPlugin> plugins) {
 		if (locked)
 			throw new IllegalStateException("Tried to add plugins after registry is locked");
@@ -646,11 +661,7 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 		for (final var plugin : plugins) {
 			var recipeCount = 0;
 			for (final var jeiCategory : jeiRecipeCategories) {
-				final var recipes = plugin.getRecipes(jeiCategory);
-				recipeCount += recipes.size();
-				
-				//noinspection rawtypes,unchecked
-				addRecipes((RecipeType) jeiCategory.getRecipeType(), recipes);
+				recipeCount += addPluginRecipes(plugin, jeiCategory);
 			}
 			
 			if (recipeCount == 0) {
@@ -811,7 +822,8 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 	private Stream<Consumer<IIngredientAcceptor<?>>> getRecipeCatalystGroups(RecipeType<?> recipeType) {
 		final List<List<ITypedIngredient<?>>> groups;
 		synchronized (recipeCatalystGroups) {
-			groups = recipeCatalystGroups.get(category(recipeType));
+			final var bucket = recipeCatalystGroups.get(category(recipeType));
+			groups = bucket == null ? null : List.copyOf(bucket);
 		}
 		if (groups == null) {
 			return Stream.empty();
@@ -1084,12 +1096,16 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 		var craftingRecipes = 0;
 		final var craftingCategory = category(RecipeTypes.CRAFTING);
 		for (final var craftingRecipe : runtime.emiRegistry.getRecipeManager().getAllRecipesFor(net.minecraft.world.item.crafting.RecipeType.CRAFTING)) {
-			final var result = getCraftingCategoryExtension(craftingRecipe); 
-			if (result != null &&
-				!result.plugin().type().partialLoad &&
-				result.plugin().type() != PluginType.VANILLA_PLUGIN) {
-				addRecipe(craftingCategory, craftingRecipe, result.plugin());
-				craftingRecipes++;
+			try {
+				final var result = getCraftingCategoryExtension(craftingRecipe);
+				if (result != null &&
+					!result.plugin().type().partialLoad &&
+					result.plugin().type() != PluginType.VANILLA_PLUGIN) {
+					addRecipe(craftingCategory, craftingRecipe, result.plugin());
+					craftingRecipes++;
+				}
+			} catch (RuntimeException | LinkageError e) {
+				LOGGER.error("Error resolving a crafting category extension; skipping recipe", e);
 			}
 		}
 		LOGGER.info("Added {} extended crafting recipes in {}ms", craftingRecipes, System.currentTimeMillis() - timestamp);
@@ -1098,15 +1114,19 @@ public class RecipeManager implements IRecipeManager, IRecipeCategoryRegistratio
 		var smithingRecipes = 0;
 		final var smithingCategory = category(RecipeTypes.SMITHING);
 		for (final var smithingRecipe : runtime.emiRegistry.getRecipeManager().getAllRecipesFor(net.minecraft.world.item.crafting.RecipeType.SMITHING)) {
-			final var result = getSmithingCategoryExtension(smithingRecipe
-				//? if >=21.1
-				.value()
-			);
-			if (result != null &&
-				!result.plugin().type().partialLoad &&
-				result.plugin().type() != PluginType.VANILLA_PLUGIN) {
-				addRecipe(smithingCategory, smithingRecipe, result.plugin());
-				smithingRecipes++;
+			try {
+				final var result = getSmithingCategoryExtension(smithingRecipe
+					//? if >=21.1
+					.value()
+				);
+				if (result != null &&
+					!result.plugin().type().partialLoad &&
+					result.plugin().type() != PluginType.VANILLA_PLUGIN) {
+					addRecipe(smithingCategory, smithingRecipe, result.plugin());
+					smithingRecipes++;
+				}
+			} catch (RuntimeException | LinkageError e) {
+				LOGGER.error("Error resolving a smithing category extension; skipping recipe", e);
 			}
 		}
 		LOGGER.info("Added {} extended smithing recipes in {}ms", smithingRecipes, System.currentTimeMillis() - timestamp);

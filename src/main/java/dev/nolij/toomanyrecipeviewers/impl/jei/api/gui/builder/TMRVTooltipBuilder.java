@@ -8,12 +8,12 @@ import net.minecraft.network.chat.MutableComponent;
 import com.mojang.datafixers.util.Either;
 import dev.emi.emi.mixin.accessor.OrderedTextTooltipComponentAccessor;
 import dev.nolij.toomanyrecipeviewers.util.ComponentFormattedCharSink;
-import dev.nolij.toomanyrecipeviewers.util.FormattedTextConsumer;
 import mezz.jei.api.gui.builder.ITooltipBuilder;
 import mezz.jei.api.ingredients.ITypedIngredient;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
+import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.inventory.tooltip.TooltipComponent;
 
@@ -22,6 +22,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 @SuppressWarnings("NonExtendableApiUsage")
 public class TMRVTooltipBuilder implements ITooltipBuilder {
@@ -120,17 +121,23 @@ public class TMRVTooltipBuilder implements ITooltipBuilder {
 		}
 	}
 	
+	// package-private for the unit test
+	static Component toComponent(FormattedText formattedText) {
+		final var result = Component.empty();
+		formattedText.visit((style, string) -> {
+			result.append(Component.literal(string).withStyle(style));
+			return Optional.empty();
+		}, Style.EMPTY);
+		return result;
+	}
+	
 	public List<ClientTooltipComponent> getClientTooltipComponents() {
 		return lines.stream()
 			.map(line -> switch (line) {
 				case ClientTooltipComponent clientTooltipComponent -> clientTooltipComponent;
 				case Component component -> ClientTooltipComponent.create(component.getVisualOrderText());
-				case FormattedText formattedText -> 
-					ClientTooltipComponent.create(
-						Component.literal(
-							FormattedTextConsumer.fromFormattedText(formattedText)
-						).getVisualOrderText()
-					);
+				case FormattedText formattedText ->
+					ClientTooltipComponent.create(toComponent(formattedText).getVisualOrderText());
 				case TooltipComponent tooltipComponent -> ClientTooltipComponent.create(tooltipComponent);
 				default -> null;
 			})

@@ -103,14 +103,20 @@ public final class EMIPlugin implements EmiPlugin {
 		
 		runtime.jeiPluginManager.logLoadTimes();
 		
-		registry.addGenericStackProvider((screen, x, y) -> new EmiStackInteraction(
-			runtime.screenHelper
-				.getClickableIngredientUnderMouse(screen, x, y)
-				.map(IClickableIngredient::getTypedIngredient)
-				.map(runtime.ingredientManager::getEMIStack)
-				.findFirst()
-				.orElse(EmiStack.EMPTY), 
-			null, false));
+		registry.addGenericStackProvider((screen, x, y) -> {
+			final var currentRuntime = runtime;
+			if (currentRuntime == null || currentRuntime.screenHelper == null || currentRuntime.ingredientManager == null)
+				return new EmiStackInteraction(EmiStack.EMPTY, null, false);
+			
+			return new EmiStackInteraction(
+				currentRuntime.screenHelper
+					.getClickableIngredientUnderMouse(screen, x, y)
+					.map(IClickableIngredient::getTypedIngredient)
+					.map(currentRuntime.ingredientManager::getEMIStack)
+					.findFirst()
+					.orElse(EmiStack.EMPTY), 
+				null, false);
+		});
 		registry.addGenericDragDropHandler(new JemiDragDropHandler());
 		//noinspection UnstableApiUsage
 		registry.addRecipeDecorator(new TMRVDebugDecorator(runtime));
@@ -299,7 +305,11 @@ public final class EMIPlugin implements EmiPlugin {
 		runtime.screenHelper = guiHandlerRegistration.createGuiScreenHelper();
 		
 		runtime.emiRegistry.addGenericExclusionArea((screen, consumer) -> {
-			final var exclusions = runtime.screenHelper.getGuiExclusionAreas(screen).filter(Objects::nonNull).toList();
+			final var currentRuntime = runtime;
+			if (currentRuntime == null || currentRuntime.screenHelper == null)
+				return;
+			
+			final var exclusions = currentRuntime.screenHelper.getGuiExclusionAreas(screen).filter(Objects::nonNull).toList();
 			for (final var exclusion : exclusions) {
 				consumer.accept(new Bounds(exclusion.getX(), exclusion.getY(), exclusion.getWidth(), exclusion.getHeight()));
 			}

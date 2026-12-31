@@ -20,7 +20,6 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
@@ -36,12 +35,14 @@ import static dev.nolij.toomanyrecipeviewers.TooManyRecipeViewersMod.LOGGER;
 public class TMRVBookmarkManager implements IBookmarkManager {
 
 	private static final Path PATH = FMLPaths.CONFIGDIR.get().resolve("tmrv_bookmarks.json");
+	private static final Path BACKUP_PATH = FMLPaths.CONFIGDIR.get().resolve("tmrv_bookmarks.json.bak");
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
 	private final TooManyRecipeViewers runtime;
 	private final Set<EmiIngredient> bookmarks = new LinkedHashSet<>();
 
 	private boolean loaded = false;
+	private boolean saveBlocked = false;
 
 	public TMRVBookmarkManager(TooManyRecipeViewers runtime) {
 		this.runtime = runtime;
@@ -84,14 +85,36 @@ public class TMRVBookmarkManager implements IBookmarkManager {
 				}
 			}
 		} catch (Exception exception) {
-			LOGGER.error("Failed to load TMRV bookmarks from {}", PATH, exception);
+			bookmarks.clear();
+			backupUnreadableFile(exception);
+		}
+	}
+
+	private void backupUnreadableFile(Exception exception) {
+		try {
+			Files.copy(PATH, BACKUP_PATH, StandardCopyOption.REPLACE_EXISTING);
+			LOGGER.error("Failed to load TMRV bookmarks from {}; keeping the unreadable file as {}", PATH, BACKUP_PATH, exception);
+		} catch (Exception backupException) {
+			// no copy: never overwrite the only copy of the user's bookmarks
+			saveBlocked = true;
+			LOGGER.error("Failed to load TMRV bookmarks from {} and could not back it up to {}; changes will not be saved",
+				PATH, BACKUP_PATH, exception);
+			LOGGER.error("TMRV bookmark backup failure", backupException);
 		}
 	}
 
 	private void save() {
+		if (saveBlocked) {
+			LOGGER.error("Not saving TMRV bookmarks: the existing file could not be read or backed up");
+			return;
+		}
+
 		final var array = new JsonArray();
-		for (var bookmark : bookmarks)
-			array.add(EmiIngredientSerializer.getSerialized(bookmark));
+		for (var bookmark : bookmarks) {
+			final var serialized = EmiIngredientSerializer.getSerialized(bookmark);
+			if (serialized != null && !serialized.isJsonNull())
+				array.add(serialized);
+		}
 
 		// write-then-rename, so a crash mid-write cannot leave a truncated bookmark file behind
 		final var temp = PATH.resolveSibling(PATH.getFileName() + ".tmp");
@@ -104,6 +127,10 @@ public class TMRVBookmarkManager implements IBookmarkManager {
 			}
 		} catch (IOException exception) {
 			LOGGER.error("Failed to save TMRV bookmarks to {}", PATH, exception);
+			try {
+				Files.deleteIfExists(temp);
+			} catch (IOException ignored) {
+			}
 		}
 	}
 
@@ -131,13 +158,6 @@ public class TMRVBookmarkManager implements IBookmarkManager {
 
 		save();
 		return true;
-	}
-
-	/**
-	 * @return an immutable snapshot of the bookmarked ingredients
-	 */
-	public synchronized Set<EmiIngredient> getBookmarks() {
-		return Collections.unmodifiableSet(new LinkedHashSet<>(loaded()));
 	}
 }
 //?}

@@ -22,6 +22,7 @@ import it.unimi.dsi.fastutil.Hash;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectOpenCustomHashSet;
 import it.unimi.dsi.fastutil.objects.Reference2ReferenceOpenHashMap;
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.helpers.IColorHelper;
 import mezz.jei.api.ingredients.IIngredientHelper;
@@ -137,6 +138,8 @@ public class IngredientManager implements IIngredientManager, IModIngredientRegi
 	private volatile @Nullable Map<TypedIngredientUID, Object> ingredientUidLookup;
 	/** Immutable copies handed to plugins; invalidated by registerIngredients/registerIngredientType/recipesBaked. */
 	private final Map<IIngredientType<?>, List<ITypedIngredient<?>>> typedSnapshots = new Object2ReferenceOpenHashMap<>();
+	/** Bases whose default comparison was already registered; the comparison only depends on the base. */
+	private final Set<Object> registeredComparisonBases = new ReferenceOpenHashSet<>();
 	private @Nullable List<ItemStack> itemStacksSnapshot;
 	private @Nullable List<FluidStack> fluidStacksSnapshot;
 	private @Nullable Set<IIngredientType<?>> ingredientTypesSnapshot;
@@ -288,13 +291,13 @@ public class IngredientManager implements IIngredientManager, IModIngredientRegi
 	@Override
 	public @Unmodifiable <V> Collection<V> getAllIngredients(IIngredientType<V> jeiType) {
 		synchronized (this) {
-			if (jeiType == VanillaTypes.ITEM_STACK && itemStacks != null) {
+			if (jeiType == VanillaTypes.ITEM_STACK) {
 				if (itemStacksSnapshot == null)
-					itemStacksSnapshot = List.copyOf(itemStacks);
+					itemStacksSnapshot = itemStacks != null ? List.copyOf(itemStacks) : extractItemSnapshot();
 				return (Collection<V>) (Collection<?>) itemStacksSnapshot;
-			} else if (jeiType == fluidHelper.getFluidIngredientType() && fluidStacks != null) {
+			} else if (jeiType == fluidHelper.getFluidIngredientType()) {
 				if (fluidStacksSnapshot == null)
-					fluidStacksSnapshot = List.copyOf(fluidStacks);
+					fluidStacksSnapshot = fluidStacks != null ? List.copyOf(fluidStacks) : extractFluidSnapshot();
 				return (Collection<V>) (Collection<?>) fluidStacksSnapshot;
 			}
 		}
@@ -303,6 +306,22 @@ public class IngredientManager implements IIngredientManager, IModIngredientRegi
 			.stream()
 			.map(ITypedIngredient::getIngredient)
 			.toList();
+	}
+	
+	@SuppressWarnings("unchecked")
+	private List<ItemStack> extractItemSnapshot() {
+		final var typed = typedIngredients.get(VanillaTypes.ITEM_STACK);
+		if (typed == null)
+			return List.of();
+		return typed.stream().map(t -> ((ITypedIngredient<ItemStack>) t).getIngredient()).toList();
+	}
+	
+	@SuppressWarnings("unchecked")
+	private List<FluidStack> extractFluidSnapshot() {
+		final var typed = typedIngredients.get(fluidHelper.getFluidIngredientType());
+		if (typed == null)
+			return List.of();
+		return typed.stream().map(t -> ((ITypedIngredient<FluidStack>) t).getIngredient()).toList();
 	}
 	
 	@Override
@@ -824,7 +843,11 @@ public class IngredientManager implements IIngredientManager, IModIngredientRegi
 			runtime.subtypeManager.hasSubtypes(jeiTypeWithSubtypes, ingredient)))
 			return;
 		
-		runtime.emiRegistry.setDefaultComparison(jeiTypeWithSubtypes.getBase(ingredient), Comparison.compareData(stack -> {
+		final var base = jeiTypeWithSubtypes.getBase(ingredient);
+		if (!registeredComparisonBases.add(base))
+			return;
+		
+		runtime.emiRegistry.setDefaultComparison(base, Comparison.compareData(stack -> {
 			try {
 				//noinspection rawtypes
 				if (stack instanceof ITypedIngredient typedIngredient) {

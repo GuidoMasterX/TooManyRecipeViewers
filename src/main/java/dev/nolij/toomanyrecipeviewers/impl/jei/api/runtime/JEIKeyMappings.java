@@ -73,50 +73,6 @@ public class JEIKeyMappings implements IInternalKeyMappings {
 		
 	}
 	
-	private record MinecraftDelegatedJEIKeyMapping(KeyMapping delegate) implements IJeiKeyMappingInternal {
-		
-		@Override
-		public boolean isActiveAndMatches(InputConstants.@NotNull Key key) {
-			return delegate.isActiveAndMatches(key);
-		}
-		
-		//? if >=21.1 {
-		@Override
-		public boolean isActiveAndMatchesAllowingExtraModifiers(InputConstants.@NotNull Key key) {
-			return delegate.isActiveAndMatches(key);
-		}
-		//?}
-		
-		@Override
-		public boolean isUnbound() {
-			return delegate.isUnbound();
-		}
-		
-		@Override
-		public @NotNull Component getTranslatedKeyMessage() {
-			return delegate.getTranslatedKeyMessage();
-		}
-		
-		@Override
-		public boolean isDown() {
-			return delegate.isDown();
-		}
-		
-		@Override
-		public IJeiKeyMappingInternal register(Consumer<KeyMapping> consumer) {
-			consumer.accept(delegate);
-			return this;
-		}
-		
-		//? if >=21.1 {
-		@Override
-		public KeyMapping getKeyMapping() {
-			return delegate;
-		}
-		//?}
-		
-	}
-	
 	private static class DummyJEIKeyMapping implements IJeiKeyMappingInternal {
 		
 		@Override

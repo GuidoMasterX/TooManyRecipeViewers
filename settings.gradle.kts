@@ -11,7 +11,6 @@ pluginManagement {
 		maven("https://maven.kikugie.dev/snapshots")
 		maven("https://maven.wagyourtail.xyz/releases")
 		maven("https://maven.wagyourtail.xyz/snapshots")
-		mavenLocal()
 	}
 	
 	plugins {

@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.9.7 — audit fixes
+
+Full-repo audit pass: robustness, data safety, tests, build pinning and small clean-ups.
+
+### Fixed
+
+- **A throwing recipe-manager plugin no longer blanks the recipe book.** `IRecipeManagerPlugin.getRecipes` and the crafting/smithing extension lookups now run inside per-plugin try/catch blocks; one broken plugin is logged and skipped instead of aborting TMRV's registration (which skipped `registerRecipes`, the GUI handlers and the runtime for every mod).
+- **An unreadable bookmark file is kept, not overwritten.** When `config/tmrv_bookmarks.json` cannot be read, TMRV copies it to `tmrv_bookmarks.json.bak` before writing a fresh file; if that copy fails, saving is blocked for the session. A failed write now also deletes the `.tmp` file.
+- **Plugin config file handling is safe.** `tmrv_plugins.json5` is read with a closed reader and written via a temp file + atomic move; the file is only written when it does not exist (previously every reload rewrote it).
+- **`getDisplayedIngredient()` returns the ingredient EMI is actually cycling to** (once-per-second cycle for a cycling slot; a tag or single-stack slot reports its first stack), not always the first alternative; `getDisplayedIngredients()` still lists every candidate.
+- **`ScrollGridWidget.getSlotUnderMouse()` works** (was a `TODO` returning empty), and `setSlots()` that grows past the visible rows now adds a scroll bar instead of leaving the extra rows unreachable.
+- **Bookmarks whose ingredient codec is missing or fails to encode are skipped** instead of being saved as entries that always fail to load.
+- **Tooltip lines given as plain `FormattedText` keep their style** instead of being flattened to an unstyled literal.
+- **Ingredient list snapshots stay cached after the bake** (`getAllIngredients(ITEM_STACK/fluid)` no longer rebuilds the full list on every call).
+- **Catalyst groups are read from a snapshot** under their lock; **TMRV's EMI hooks null-check the runtime** after a disconnect instead of throwing.
+- **`TMRVRecipe.id` is private and final.**
+
+### Performance
+
+- **Default ingredient comparisons are registered once per base ingredient** instead of once per stack/variant.
+
+### Changed
+
+- Duplicated slot widget plumbing (`setName`, `setOverlay`, position, slot name, tag key, displayed ingredients, …) moved into default methods on `ITMRVSlotWidget` / `ITMRVRecipeSlotDrawable`.
+- Dead code removed: `JEIConfigValue`, the unused `MinecraftDelegatedJEIKeyMapping`, `TMRVBookmarkManager.getBookmarks()`, `TMRVCycleButtonWidget.cycle()` and `FormattedTextConsumer`.
+
+### Build & tests
+
+- **First unit tests**: JUnit 5 tests for plugin-config parsing/round-trip, recipe-transfer slot-index bounds, tooltip style conversion, category sorting and scroll bar clicks run as part of `build`.
+- **Pinned toolchain**: unimined is pinned to the 1.3.15 release (was `1.3.16-SNAPSHOT`), `mavenLocal()` was removed from plugin resolution, and every GitHub Actions workflow now pins actions by commit SHA.
+
+---
+
 ## 0.9.6 — JEI 19.76, log cleanup and memory savings
 
 The bundled JEI API moves to **19.76.1.484** (from 19.70.0.469) and the TMRV-attributable errors and warnings from the 2026-12-29 Craftoria Perfected log are gone.

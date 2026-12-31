@@ -96,7 +96,8 @@ tasks.withType<JavaCompile> {
 		javaCompiler = javaToolchains.compilerFor {
 			languageVersion = JavaLanguageVersion.of(25)
 		}
-		options.compilerArgs.addAll(arrayOf("-Xplugin:Manifold no-bootstrap"))
+		if (name != "compileTestJava")
+			options.compilerArgs.addAll(arrayOf("-Xplugin:Manifold no-bootstrap"))
 		options.forkOptions.jvmArgs?.add("-XX:+EnableDynamicAgentLoading")
 	}
 }
@@ -407,4 +408,26 @@ rootProject.tau.publishing.modArtifact("${modLoader.displayName} ${minecraftVers
 
 	relations.add(Relation(id = "emi", type = Relation.Type.REQUIRES))
 	relations.add(Relation(id = "jei", type = Relation.Type.BREAKS))
+}
+
+// Pure-logic unit tests; the main sources are compiled for Java 25 and downgraded, so tests run on 25 too.
+dependencies {
+	testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
+	testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.4")
+}
+
+val testImplementation by configurations.getting
+testImplementation.extendsFrom(configurations.compileClasspath.get())
+
+tasks.named<JavaCompile>("compileTestJava") {
+	// unimined puts the Minecraft and mod jars on the compileJava task classpath directly, not on a configuration
+	classpath = classpath + tasks.named<JavaCompile>("compileJava").get().classpath
+}
+
+tasks.named<Test>("test") {
+	useJUnitPlatform()
+	classpath = classpath + tasks.named<JavaCompile>("compileJava").get().classpath
+	javaLauncher = javaToolchains.launcherFor {
+		languageVersion = JavaLanguageVersion.of(25)
+	}
 }

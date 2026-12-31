@@ -1,11 +1,14 @@
 package dev.nolij.toomanyrecipeviewers.impl.jei.api.gui.ingredient;
 
+import dev.emi.emi.api.stack.EmiIngredient;
+import dev.emi.emi.api.stack.ListEmiIngredient;
 import dev.emi.emi.api.widget.Bounds;
 import dev.nolij.toomanyrecipeviewers.impl.jei.api.gui.builder.TMRVIngredientCollector;
 import dev.nolij.toomanyrecipeviewers.impl.jei.api.gui.drawable.OffsetDrawable;
 import dev.nolij.toomanyrecipeviewers.impl.jei.api.runtime.IngredientManager;
 import mezz.jei.api.gui.builder.IIngredientConsumer;
 import mezz.jei.api.gui.ingredient.IRecipeSlotRichTooltipCallback;
+import mezz.jei.api.ingredients.ITypedIngredient;
 import mezz.jei.api.recipe.RecipeIngredientRole;
 import mezz.jei.common.util.ImmutableRect2i;
 import org.jetbrains.annotations.Nullable;
@@ -127,5 +130,40 @@ final class TMRVSlotState {
 	Optional<String> slotName() {
 		return Optional.ofNullable(name);
 	}
-	
+
+	@Nullable
+	ITypedIngredient<?> displayedIngredient() {
+		final var collector = activeCollector();
+		final var collected = collector.getCollectedIngredients();
+		if (collected.isEmpty())
+			return null;
+
+		// EMI builds the rendered ingredient with EmiIngredient.of(EmiStacks): a ListEmiIngredient
+		// cycles its entries once per second, a TagEmiIngredient or single stack shows its first stack
+		final var emiIngredient = collector.getEMIIngredient();
+		if (emiIngredient instanceof ListEmiIngredient list && !list.getIngredients().isEmpty()) {
+			final var entries = list.getIngredients();
+			final var shown = entries.get((int) ((System.currentTimeMillis() / 1000L) % entries.size()));
+			final var typed = firstTypedIngredient(shown);
+			if (typed != null)
+				return typed;
+		} else {
+			final var typed = firstTypedIngredient(emiIngredient);
+			if (typed != null)
+				return typed;
+		}
+
+		return collected.get(0);
+	}
+
+	private static @Nullable ITypedIngredient<?> firstTypedIngredient(EmiIngredient ingredient) {
+		if (ingredient instanceof ITypedIngredient<?> typed)
+			return typed;
+		for (final var stack : ingredient.getEmiStacks()) {
+			if (stack instanceof ITypedIngredient<?> typed)
+				return typed;
+		}
+		return null;
+	}
+
 }

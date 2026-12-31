@@ -102,13 +102,13 @@ public class TMRVStackSerializer implements EmiIngredientSerializer<TMRVStack> {
 		final var codec = runtime.ingredientManager.getIngredientCodec(stack.type);
 		if (codec == null) {
 			LOGGER.error("Skipping bookmark for type {} because it has no codec", stack.type.getUid());
-			return result;
+			return null;
 		}
 		
 		final DataResult<JsonElement> encode = codec.encodeStart(JsonOps.INSTANCE, stack.ingredient);
 		final var encoded = encode.resultOrPartial(LOGGER::error).orElse(null);
 		if (encoded == null)
-			return result;
+			return null;
 		result.add(DATA, encoded);
 		//?} else {
 		/*final var helper = runtime.ingredientManager.getIngredientHelper(stack.type);

@@ -1,9 +1,10 @@
 package dev.nolij.toomanyrecipeviewers.impl.jei.api.gui.ingredient;
 
 import dev.emi.emi.api.widget.SlotWidget;
-import dev.nolij.toomanyrecipeviewers.impl.jei.api.gui.drawable.OffsetDrawable;
 import dev.nolij.toomanyrecipeviewers.impl.jei.api.gui.builder.TMRVIngredientCollector;
+import dev.nolij.toomanyrecipeviewers.impl.jei.api.gui.drawable.OffsetDrawable;
 import mezz.jei.api.gui.ingredient.IRecipeSlotRichTooltipCallback;
+import net.minecraft.client.gui.GuiGraphics;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
@@ -11,19 +12,37 @@ import java.util.List;
 @SuppressWarnings("UnusedReturnValue")
 public interface ITMRVSlotWidget {
 	
-	void setName(@Nullable String name);
+	TMRVSlotState getState();
 	
-	void setBackground(@Nullable OffsetDrawable background);
+	void render(GuiGraphics draw, int mouseX, int mouseY, float delta);
 	
-	void setOverlay(@Nullable OffsetDrawable overlay);
+	default void setName(@Nullable String name) {
+		getState().setName(name);
+	}
 	
-	void addTooltipCallbacks(List<IRecipeSlotRichTooltipCallback> tooltipCallbacks);
+	default void setBackground(@Nullable OffsetDrawable background) {
+		getState().setBackground(background);
+	}
 	
-	void setPosition(int x, int y);
+	default void setOverlay(@Nullable OffsetDrawable overlay) {
+		getState().setOverlay(overlay);
+	}
 	
-	void setVisible(boolean visible);
+	default void addTooltipCallbacks(List<IRecipeSlotRichTooltipCallback> tooltipCallbacks) {
+		getState().addTooltipCallbacks(tooltipCallbacks);
+	}
 	
-	TMRVIngredientCollector getIngredientCollector();
+	default void setPosition(int x, int y) {
+		getState().setPosition(x, y);
+	}
+	
+	default void setVisible(boolean visible) {
+		getState().setVisible(visible);
+	}
+	
+	default TMRVIngredientCollector getIngredientCollector() {
+		return getState().collector();
+	}
 	
 	SlotWidget drawBack(boolean drawBack);
 	

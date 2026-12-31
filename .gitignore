@@ -120,3 +120,6 @@ run/
 # Stonecutter/unimined caches
 jei-api/versions/
 versions/*/bin/
+
+# Test run logs (log4j default output)
+logs/

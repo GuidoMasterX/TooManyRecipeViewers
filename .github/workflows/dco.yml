@@ -20,7 +20,7 @@ jobs:
               github.event.comment.body == 'recheck' ||
               github.event.comment.body == 'I have read and hereby affirm the entire contents of the Developer Certificate of Origin.'
             ) || github.event_name == 'pull_request_target'
-        uses: cla-assistant/github-action@v2.3.0
+        uses: cla-assistant/github-action@5bfe123a0731f017d9c29550976bf724fe0870f5 # v2.3.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:

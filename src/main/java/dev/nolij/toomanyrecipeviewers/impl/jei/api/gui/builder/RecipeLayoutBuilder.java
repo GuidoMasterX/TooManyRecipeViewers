@@ -85,7 +85,7 @@ public class RecipeLayoutBuilder implements IRecipeLayoutBuilder {
 	
 	@Override
 	public void moveRecipeTransferButton(int x, int y) {
-		// TODO
+		// EMI draws and places its own transfer button; nothing to move
 	}
 	
 	@Override

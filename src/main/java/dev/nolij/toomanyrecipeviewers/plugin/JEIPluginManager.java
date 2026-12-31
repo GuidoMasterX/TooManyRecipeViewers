@@ -213,7 +213,7 @@ public final class JEIPluginManager {
 		
 		if (config.readFailed)
 			LOGGER.warn("Keeping the unreadable config file {} unchanged", PLUGIN_CONFIG_FILE);
-		else
+		else if (!PLUGIN_CONFIG_FILE.exists())
 			config.write(PLUGIN_CONFIG_FILE);
 	}
 	

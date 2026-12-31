@@ -276,7 +276,7 @@ abstract class TMRVRecipeWidget extends Widget implements IRecipeExtrasBuilder {
 
 	@Override
 	public <T> ICycleButtonWidget<T> addCycleButton(List<T> values, T initialValue, int x, int y, Consumer<T> onValueChanged) {
-		return new TMRVCycleButtonWidget<>(values, initialValue, x, y, onValueChanged);
+		return new TMRVCycleButtonWidget<>(initialValue, x, y);
 	}
 	//?}
 	

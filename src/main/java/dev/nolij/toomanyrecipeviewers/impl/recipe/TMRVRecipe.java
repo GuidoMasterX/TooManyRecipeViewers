@@ -28,7 +28,7 @@ public class TMRVRecipe<T> implements EmiRecipe, IDebuggableRecipe {
 	
 	private final T jeiRecipe;
 	
-	public ResourceLocation id;
+	private final ResourceLocation id;
 	
 	private final List<EmiIngredient> catalysts;
 	private final boolean supportsRecipeTree;

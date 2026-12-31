@@ -11,10 +11,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.world.inventory.tooltip.TooltipComponent;
 
-import java.util.ArrayList;
 import java.util.Collection;
-import java.util.List;
-import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
@@ -98,18 +95,14 @@ class TMRVButtonWidget implements IButtonWidget<TMRVButtonWidget> {
 }
 
 class TMRVCycleButtonWidget<T> implements ICycleButtonWidget<T> {
-	private final List<T> values;
-	private final Consumer<T> onValueChanged;
 	private T value;
 	private int x;
 	private int y;
 
-	TMRVCycleButtonWidget(List<T> values, T initialValue, int x, int y, Consumer<T> onValueChanged) {
-		this.values = new ArrayList<>(values);
+	TMRVCycleButtonWidget(T initialValue, int x, int y) {
 		this.value = initialValue;
 		this.x = x;
 		this.y = y;
-		this.onValueChanged = onValueChanged;
 	}
 
 	@Override
@@ -195,18 +188,6 @@ class TMRVCycleButtonWidget<T> implements ICycleButtonWidget<T> {
 	@Override
 	public int getHeight() {
 		return 20;
-	}
-
-	/**
-	 * EMI has no click delivery to recipe widgets; the callback stays unused so the
-	 * builder chain a plugin expects still resolves.
-	 */
-	@SuppressWarnings("unused")
-	private void cycle() {
-		int index = values.indexOf(value);
-		if (index < 0 || values.isEmpty()) return;
-		value = values.get((index + 1) % values.size());
-		onValueChanged.accept(value);
 	}
 }
 //?}
